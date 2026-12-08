@@ -51,11 +51,11 @@ const providerOptions: BadgeSelectOption<Provider>[] = [
 ]
 
 // OpenAI는 무료 티어가 없다. ''(기본)이면 서버가 gpt-6-luna를 쓴다(TranslateService.DEFAULT_OPENAI_MODEL).
+// openai_client.py가 reasoning.effort=none을 고정으로 보내서, none을 거부(400)하는 gpt-6.2 계열은 넣지 않는다.
 const openaiModelOptions: BadgeSelectOption[] = [
   { value: '', label: '기본 (GPT-6 Luna, 가장 저렴)' },
   { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', badge: { text: '유료', tone: 'paid' } },
   { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', badge: { text: '유료', tone: 'paid' } },
-  { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', badge: { text: '유료', tone: 'paid' } },
 ]
 
 export default function ApiSettingsPanel({
