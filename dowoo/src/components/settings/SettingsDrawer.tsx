@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { MaskedApiKey } from '../../api/settings'
+import type { MaskedApiKey, Provider } from '../../api/settings'
 import type { ThemePreset, ThemeSettings } from '../../types/settings'
 import Drawer from '../ui/Drawer'
 import Tabs from '../ui/Tabs'
@@ -9,11 +9,19 @@ import ThemeSettingsPanel from './ThemeSettingsPanel'
 export interface SettingsDrawerProps {
   isOpen: boolean
   onClose: () => void
+  provider: Provider
+  openaiKey: string | null
+  onProviderChange: (provider: Provider) => Promise<void>
+  // 빈 문자열이면 저장된 키를 삭제한다.
+  onOpenaiKeyChange: (key: string) => Promise<void>
   model: string
   apiKeys: MaskedApiKey[]
   modelOrder: string[]
-  onModelChange: (model: string) => void
-  onModelOrderChange: (order: string[]) => void
+  customModels: string[]
+  onModelChange: (model: string) => Promise<void>
+  onModelOrderChange: (order: string[]) => Promise<void>
+  onAddCustomModel: (model: string) => Promise<void>
+  onDeleteCustomModel: (model: string) => Promise<void>
   onAddApiKey: (key: string) => void
   onAddApiKeys: (keys: string[]) => void
   onDeleteApiKey: (keyId: string) => void
@@ -27,11 +35,18 @@ export interface SettingsDrawerProps {
 export default function SettingsDrawer({
   isOpen,
   onClose,
+  provider,
+  openaiKey,
+  onProviderChange,
+  onOpenaiKeyChange,
   model,
   apiKeys,
   modelOrder,
+  customModels,
   onModelChange,
   onModelOrderChange,
+  onAddCustomModel,
+  onDeleteCustomModel,
   onAddApiKey,
   onAddApiKeys,
   onDeleteApiKey,
@@ -54,11 +69,18 @@ export default function SettingsDrawer({
             label: 'API',
             content: (
               <ApiSettingsPanel
+                provider={provider}
+                openaiKey={openaiKey}
+                onProviderChange={onProviderChange}
+                onOpenaiKeyChange={onOpenaiKeyChange}
                 model={model}
                 apiKeys={apiKeys}
                 modelOrder={modelOrder}
+                customModels={customModels}
                 onModelChange={onModelChange}
                 onModelOrderChange={onModelOrderChange}
+                onAddCustomModel={onAddCustomModel}
+                onDeleteCustomModel={onDeleteCustomModel}
                 onAddKey={onAddApiKey}
                 onAddKeys={onAddApiKeys}
                 onDeleteKey={onDeleteApiKey}

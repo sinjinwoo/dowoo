@@ -67,6 +67,8 @@ public class TranslateService {
     // 알 수 있는데, 모델이 첫 줄을 내기 전(수십 초~수 분)에는 보낼 게 없어 끊김을 못 알아채고
     // Gemini 호출이 계속 돌았다. 주기적으로 SSE 주석을 보내 몇 초 안에 끊김을 감지하고 즉시 중단한다.
     private static final long HEARTBEAT_SECONDS = 2;
+    // OpenAI에서 모델을 고르지 않았을 때 쓰는 모델 - OpenAI 라인업 중 가장 싸고 빠르다.
+    private static final String DEFAULT_OPENAI_MODEL = "gpt-6-luna";
 
     private final ChapterRepository chapterRepository;
     private final NovelRepository novelRepository;
@@ -125,17 +127,30 @@ public class TranslateService {
         Chapter chapter = chapterRepository.findByIdAndNovelId(chapterId, novelId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "챕터를 찾을 수 없습니다."));
 
-        List<ApiKey> apiKeys = apiKeyRepository.findByUserIdOrderByKeyOrderAsc(userId);
-        if (apiKeys.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "NO_API_KEY",
-                    "번역에 사용할 API 키가 없습니다. 설정 화면에서 API 키를 입력해주세요.");
-        }
         ApiKeySetting setting = apiKeySettingRepository.findByUserId(userId).orElse(null);
-        // 사용자가 모델을 명시했으면 그 모델만 시도(실패하면 그대로 실패) - 아니면 무료 친화적 모델을
-        // (사용자가 설정 화면에서 커스텀했으면 그 순서로, 아니면 DefaultModelOrder 기본 순서로) 시도.
-        List<String> models = (setting != null && StringUtils.hasText(setting.getModel()))
-                ? List.of(setting.getModel())
-                : DefaultModelOrder.parseOrDefault(setting != null ? setting.getModelOrder() : null);
+        String provider = setting != null ? setting.getProvider() : "gemini";
+        List<String> decryptedKeys;
+        List<String> models;
+        if ("openai".equals(provider)) {
+            if (setting.getOpenaiKey() == null) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "NO_API_KEY",
+                        "번역에 사용할 OpenAI API 키가 없습니다. 설정 화면에서 API 키를 입력해주세요.");
+            }
+            decryptedKeys = List.of(apiKeyCipher.decrypt(setting.getOpenaiKey()));
+            models = List.of(StringUtils.hasText(setting.getModel()) ? setting.getModel() : DEFAULT_OPENAI_MODEL);
+        } else {
+            List<ApiKey> apiKeys = apiKeyRepository.findByUserIdOrderByKeyOrderAsc(userId);
+            if (apiKeys.isEmpty()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "NO_API_KEY",
+                        "번역에 사용할 API 키가 없습니다. 설정 화면에서 API 키를 입력해주세요.");
+            }
+            decryptedKeys = apiKeys.stream().map(k -> apiKeyCipher.decrypt(k.getEncryptedKey())).toList();
+            // 사용자가 모델을 명시했으면 그 모델만 시도(실패하면 그대로 실패) - 아니면 무료 친화적 모델을
+            // (사용자가 설정 화면에서 커스텀했으면 그 순서로, 아니면 DefaultModelOrder 기본 순서로) 시도.
+            models = (setting != null && StringUtils.hasText(setting.getModel()))
+                    ? List.of(setting.getModel())
+                    : DefaultModelOrder.parseOrDefault(setting != null ? setting.getModelOrder() : null);
+        }
         Integer thinkingBudget = setting != null ? setting.getThinkingBudget() : null;
 
         Prompt prompt = resolveEffectivePrompt(userId, novel.getPromptId());
@@ -143,9 +158,8 @@ public class TranslateService {
                 ? prompt.getSystemPrompt() : DefaultPrompts.SYSTEM_PROMPT;
         String translationNote = prompt != null && prompt.getTranslationNote() != null ? prompt.getTranslationNote() : "";
 
-        List<String> decryptedKeys = apiKeys.stream().map(k -> apiKeyCipher.decrypt(k.getEncryptedKey())).toList();
-
         Map<String, Object> requestBody = new LinkedHashMap<>();
+        requestBody.put("provider", provider);
         requestBody.put("apiKeys", decryptedKeys);
         requestBody.put("models", models);
         requestBody.put("thinkingBudget", thinkingBudget);

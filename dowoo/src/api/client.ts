@@ -107,7 +107,7 @@ export const apiPatch = <T,>(path: string, body?: unknown) =>
 export const apiPut = <T,>(path: string, body: unknown) =>
   request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 
-export const apiDelete = (path: string) => request<void>(path, { method: 'DELETE' })
+export const apiDelete = <T = void>(path: string) => request<T>(path, { method: 'DELETE' })
 
 function parseContentDispositionFilename(header: string | null): string | null {
   if (!header) return null

@@ -33,6 +33,16 @@ public class ApiKeySetting {
     @Column(name = "model_order")
     private String modelOrder;
 
+    @Column(name = "custom_models")
+    private String customModels;
+
+    // "gemini"(아래 api_keys 로테이션) 또는 "openai"(openaiKey 하나).
+    @Column(nullable = false)
+    private String provider = "gemini";
+
+    @Column(name = "openai_key", columnDefinition = "text")
+    private String openaiKey;
+
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 }

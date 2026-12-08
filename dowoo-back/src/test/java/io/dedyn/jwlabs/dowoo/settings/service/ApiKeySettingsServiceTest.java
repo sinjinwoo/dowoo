@@ -29,6 +29,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -60,9 +61,40 @@ class ApiKeySettingsServiceTest {
     void setUp() {
         service = new ApiKeySettingsService(apiKeySettingRepository, apiKeyRepository, apiKeyCipher, currentUserProvider, userRepository);
         when(currentUserProvider.currentUserId()).thenReturn(USER_ID);
-        when(userRepository.getReferenceById(USER_ID)).thenReturn(mock(User.class));
+        User user = mock(User.class);
+        when(userRepository.getReferenceById(USER_ID)).thenReturn(user);
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
         when(apiKeyCipher.encrypt(anyString())).thenAnswer(inv -> "enc:" + inv.getArgument(0));
         when(apiKeyCipher.decrypt(anyString())).thenReturn("AIzaSyDecryptedKeyValue");
+    }
+
+    @Test
+    void customModels_canBeAddedAndDeletedWithoutChangingAutomaticOrder() {
+        ApiKeySetting setting = new ApiKeySetting();
+        when(apiKeySettingRepository.findByUserId(USER_ID)).thenReturn(Optional.of(setting));
+        assertEquals(List.of(), service.get().customModels());
+        List<String> autoOrder = service.get().modelOrder();
+
+        assertEquals(List.of("gemini-new"), service.addCustomModel("gemini-new").customModels());
+        assertEquals(List.of("gemini-new"), service.addCustomModel("gemini-new").customModels());
+        assertEquals(List.of("gemini-new", "gemini-other"), service.addCustomModel("gemini-other").customModels());
+        assertNull(setting.getModel());
+
+        setting.setModel("gemini-new");
+        assertEquals("gemini-new", service.deleteCustomModel("gemini-missing").model());
+        ApiSettingsResponse deleted = service.deleteCustomModel("gemini-new");
+        assertNull(deleted.model());
+        assertEquals(List.of("gemini-other"), deleted.customModels());
+        assertEquals(autoOrder, deleted.modelOrder());
+        assertEquals(List.of(), service.deleteCustomModel("gemini-other").customModels());
+    }
+
+    @Test
+    void addCustomModel_rejectsInvalidModelId() {
+        ApiException ex = assertThrows(ApiException.class, () -> service.addCustomModel("gemini-one,gemini-two"));
+
+        assertEquals("INVALID_MODEL_ID", ex.getErrorCode());
+        verify(apiKeySettingRepository, never()).save(any(ApiKeySetting.class));
     }
 
     @Test

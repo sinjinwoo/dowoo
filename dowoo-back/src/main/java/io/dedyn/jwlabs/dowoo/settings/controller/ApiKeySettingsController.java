@@ -39,6 +39,31 @@ public class ApiKeySettingsController {
         return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.replace(request), "저장되었습니다."));
     }
 
+    @PutMapping("/models/{modelId}")
+    public ResponseEntity<ApiResponse<ApiSettingsResponse>> addCustomModel(@PathVariable String modelId) {
+        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.addCustomModel(modelId), "모델이 추가되었습니다."));
+    }
+
+    @DeleteMapping("/models/{modelId}")
+    public ResponseEntity<ApiResponse<ApiSettingsResponse>> deleteCustomModel(@PathVariable String modelId) {
+        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.deleteCustomModel(modelId), "모델이 삭제되었습니다."));
+    }
+
+    @PutMapping("/provider/{provider}")
+    public ResponseEntity<ApiResponse<ApiSettingsResponse>> changeProvider(@PathVariable String provider) {
+        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.changeProvider(provider), "저장되었습니다."));
+    }
+
+    @PutMapping("/openai-key")
+    public ResponseEntity<ApiResponse<ApiSettingsResponse>> saveOpenaiKey(@Valid @RequestBody ApiKeyAppendRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.saveOpenaiKey(request.apiKey()), "저장되었습니다."));
+    }
+
+    @DeleteMapping("/openai-key")
+    public ResponseEntity<ApiResponse<ApiSettingsResponse>> deleteOpenaiKey() {
+        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.deleteOpenaiKey(), "삭제되었습니다."));
+    }
+
     @PostMapping("/keys")
     public ResponseEntity<ApiResponse<ApiSettingsResponse>> appendKey(@Valid @RequestBody ApiKeyAppendRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)

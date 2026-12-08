@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel
 
@@ -8,6 +8,7 @@ class CrawlRequest(BaseModel):
 
 
 class TranslateRequest(BaseModel):
+    provider: Literal["gemini", "openai"] = "gemini"
     apiKeys: List[str]
     models: List[str]
     thinkingBudget: Optional[int] = None

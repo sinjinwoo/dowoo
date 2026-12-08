@@ -7,10 +7,15 @@ export interface MaskedApiKey {
   order: number
 }
 
+export type Provider = 'gemini' | 'openai'
+
 export interface ApiSettingsResponse {
+  provider: Provider
+  openaiKey: string | null
   model: string | null
   thinkingBudget: number | null
   modelOrder: string[]
+  customModels: string[]
   apiKeys: MaskedApiKey[]
 }
 
@@ -20,6 +25,21 @@ export const getApiSettings = () => apiGet<ApiSettingsResponse>('/api/v1/setting
 // 요청(BadgeSelect onChange)이 매번 순서까지 같이 안 보내도 커스텀 순서가 초기화되지 않는다.
 export const saveModelSettings = (model: string, thinkingBudget?: number, modelOrder?: string[]) =>
   apiPut<ApiSettingsResponse>('/api/v1/settings/api', { model, thinkingBudget, modelOrder })
+
+export const addCustomModel = (model: string) =>
+  apiPut<ApiSettingsResponse>(`/api/v1/settings/api/models/${encodeURIComponent(model)}`, {})
+
+export const deleteCustomModel = (model: string) =>
+  apiDelete<ApiSettingsResponse>(`/api/v1/settings/api/models/${encodeURIComponent(model)}`)
+
+// 프로바이더를 바꾸면 서버가 model을 자동(기본 모델)으로 되돌린다.
+export const saveProvider = (provider: Provider) =>
+  apiPut<ApiSettingsResponse>(`/api/v1/settings/api/provider/${provider}`, {})
+
+export const saveOpenaiKey = (apiKey: string) =>
+  apiPut<ApiSettingsResponse>('/api/v1/settings/api/openai-key', { apiKey })
+
+export const deleteOpenaiKey = () => apiDelete<ApiSettingsResponse>('/api/v1/settings/api/openai-key')
 
 export const addApiKey = (apiKey: string) =>
   apiPost<ApiSettingsResponse>('/api/v1/settings/api/keys', { apiKey })

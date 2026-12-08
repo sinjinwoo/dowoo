@@ -523,10 +523,13 @@
   "data": {
     "model": "gemini-4-hydrogen",
     "thinkingBudget": null,
+    "customModels": [],
     "apiKeys": [
       { "id": "k_1", "masked": "AIza********f92k", "order": 0 },
       { "id": "k_2", "masked": "AIza********a10x", "order": 1 }
-    ]
+    ],
+    "provider": "gemini",
+    "openaiKey": null
   },
   "message": "조회 성공",
   "error": null
@@ -587,6 +590,29 @@
 | --- | --- | --- |
 | `INVALID_API_KEY_FORMAT` | 400 | 키 중 하나라도 ASCII 출력 가능 문자 이외 문자가 포함됨 |
 | `VALIDATION_ERROR` | 400 | `apiKeys`가 비어 있거나 빈 문자열을 포함 |
+
+### 4.6 `PUT /api/v1/settings/api/models/{modelId}`
+
+현재 계정의 직접 선택 목록에 모델 ID를 추가한다. 같은 ID를 다시 보내도 한 번만 등록된다. 모델 ID는 영문 또는 숫자로 시작하고 영문, 숫자, 점, 밑줄, 하이픈을 최대 100자까지 허용한다. 형식이 잘못되면 `INVALID_MODEL_ID`(400)를 반환한다.
+
+### 4.7 `DELETE /api/v1/settings/api/models/{modelId}`
+
+현재 계정이 추가한 모델을 삭제한다. 삭제한 모델을 사용 중이면 `model`을 `null`로 설정하여 자동 모드로 전환한다. 두 모델 관리 API는 4.1과 같은 응답을 반환한다.
+
+### 4.8 `PUT /api/v1/settings/api/provider/{provider}`
+
+번역 프로바이더를 `gemini` 또는 `openai`로 바꾼다. 프로바이더가 실제로 바뀌면 이전 프로바이더의 모델 ID가 남지 않도록 `model`을 `null`(자동/기본 모델)로 되돌린다. 그 외 값이면 `INVALID_PROVIDER`(400). 4.1과 같은 응답을 반환한다.
+
+- `gemini`: `api_keys`의 키를 로테이션하며, `model`이 비어 있으면 `modelOrder` 순서대로 시도한다.
+- `openai`: 아래 4.9의 키 하나만 쓰고, `model`이 비어 있으면 `gpt-6-luna`를 쓴다.
+
+### 4.9 `PUT /api/v1/settings/api/openai-key`
+
+Body `{ "apiKey": "sk-..." }`로 OpenAI 키를 저장(교체)한다. Gemini 키와 같은 방식으로 암호화해 `api_key_settings.openai_key`에 저장하며, 응답의 `openaiKey`에는 마스킹된 값만 내려준다. 형식 오류는 `INVALID_API_KEY_FORMAT`(400).
+
+### 4.10 `DELETE /api/v1/settings/api/openai-key`
+
+저장된 OpenAI 키를 삭제한다. 4.1과 같은 응답을 반환한다.
 
 ---
 
@@ -818,6 +844,7 @@
 
 | 필드명 | 타입 | 설명 | 필수 |
 | --- | --- | --- | --- |
+| provider | String | `gemini`(기본) 또는 `openai`. `openai`면 Responses API를 `reasoning.effort=none`으로 호출한다 | ❌ |
 | apiKeys | String[] | 복호화된 API 키 목록, 배열 순서 = 로테이션 순서 | ✅ |
 | model | String | | ✅ |
 | thinkingBudget | Integer | | ❌ |

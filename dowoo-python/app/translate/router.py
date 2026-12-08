@@ -24,6 +24,7 @@ async def translate(request: TranslateRequest):
             translation_note=request.translationNote or "",
             original_text=request.originalText,
             thinking_budget=request.thinkingBudget,
+            provider=request.provider,
         ):
             yield _format_sse(item["event"], item["data"])
 

@@ -7,7 +7,10 @@ public record ApiSettingsResponse(
         String model,
         Integer thinkingBudget,
         List<String> modelOrder,
-        List<ApiKeyItem> apiKeys
+        List<String> customModels,
+        List<ApiKeyItem> apiKeys,
+        String provider,
+        String openaiKey
 ) {
     public record ApiKeyItem(UUID id, String masked, Integer order) {
     }

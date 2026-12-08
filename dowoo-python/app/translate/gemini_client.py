@@ -7,6 +7,8 @@ from typing import AsyncIterator, Optional
 
 from google import genai
 
+from app.translate import openai_client
+
 # uvicorn이 이미 핸들러를 붙여둔 로거를 그대로 써서 별도 로깅 설정 없이 docker logs에 INFO가 찍히게 한다.
 logger = logging.getLogger("uvicorn.error")
 
@@ -128,6 +130,11 @@ def _looks_untranslated(text: str) -> bool:
 
 def _to_error_payload(exc: Exception) -> dict:
     status = _get_status(exc)
+    if isinstance(exc, openai_client.OpenAIError):
+        # OpenAI는 400이 키 오류가 아니라 요청 오류(지원 안 하는 파라미터 등)이고 429도 결제 미설정일 수 있어
+        # 원문 메시지를 그대로 보여준다.
+        code = {401: "INVALID_API_KEY", 403: "INVALID_API_KEY", 429: "QUOTA_EXCEEDED"}.get(status, "UPSTREAM_ERROR")
+        return {"code": code, "message": f"OpenAI 오류({status}): {exc}"}
     if status == 400:
         return {"code": "INVALID_API_KEY", "message": "API 키가 올바르지 않습니다."}
     if status in (401, 403):
@@ -139,12 +146,31 @@ def _to_error_payload(exc: Exception) -> dict:
     return {"code": "UPSTREAM_ERROR", "message": f"번역 중 알 수 없는 오류가 발생했습니다: {exc}"}
 
 
+async def _gemini_text_stream(
+    client, model: str, resolved_prompt: str, chunk_text: str, generation_config: dict
+) -> AsyncIterator[str]:
+    stream = await client.aio.interactions.create(
+        model=model,
+        input=chunk_text,
+        stream=True,
+        system_instruction=resolved_prompt,
+        **({"generation_config": generation_config} if generation_config else {}),
+    )
+    async for event in stream:
+        if event.event_type != "step.delta":
+            continue
+        delta = event.delta
+        if getattr(delta, "type", None) == "text" and delta.text:
+            yield delta.text
+
+
 async def _try_one_key(
     model: str,
     api_key: str,
     resolved_prompt: str,
     chunk_text: str,
     thinking_budget: Optional[int],
+    provider: str = "gemini",
 ) -> AsyncIterator[dict]:
     """청크 하나를 한 (모델, 키) 조합으로 시도한다. 줄이 도착하는 대로 바로 _line을 내보내
     실시간 스트리밍을 유지한다 - 청크 전체를 모았다가 한 번에 내보내면 화면이 멈춰있다가
@@ -159,7 +185,7 @@ async def _try_one_key(
     재시도 사이에는 UNTRANSLATED_RETRY_BACKOFF_SECONDS만큼 대기한다 - 같은 키로 딜레이 없이
     연달아 요청하면 RPM 한도에 걸릴 수 있기 때문이다. 다른 키로 넘어갈 때는 별도 쿼터
     버킷이라 보고 대기 없이 바로 요청한다."""
-    client = genai.Client(api_key=api_key)
+    client = None if provider == "openai" else genai.Client(api_key=api_key)
     generation_config: dict = {}
     thinking_level = _thinking_level_for(model, thinking_budget)
     if thinking_level is not None:
@@ -185,22 +211,11 @@ async def _try_one_key(
             return not _looks_untranslated("\n".join(pending_lines))
 
         try:
-            stream = await client.aio.interactions.create(
-                model=model,
-                input=chunk_text,
-                stream=True,
-                system_instruction=resolved_prompt,
-                **({"generation_config": generation_config} if generation_config else {}),
-            )
-            async for event in stream:
-                if event.event_type != "step.delta":
-                    continue
-                delta = event.delta
-                if getattr(delta, "type", None) != "text":
-                    continue
-                text = delta.text
-                if not text:
-                    continue
+            if provider == "openai":
+                deltas = openai_client.stream_text(model, api_key, resolved_prompt, chunk_text)
+            else:
+                deltas = _gemini_text_stream(client, model, resolved_prompt, chunk_text, generation_config)
+            async for text in deltas:
                 buffer += text
                 while "\n" in buffer:
                     line, buffer = buffer.split("\n", 1)
@@ -216,6 +231,8 @@ async def _try_one_key(
                         pending_lines = []
                 if failed_untranslated:
                     break
+            # 미번역 판정으로 중간에 끊었으면 남은 생성을 바로 끊는다(OpenAI는 연결이 열려 있는 동안 계속 과금된다).
+            await deltas.aclose()
 
             if not failed_untranslated and buffer:
                 if _consume(buffer):
@@ -273,6 +290,7 @@ async def translate_stream(
     translation_note: str,
     original_text: str,
     thinking_budget: Optional[int],
+    provider: str = "gemini",
 ) -> AsyncIterator[dict]:
     keys = [k.strip() for k in api_keys if k.strip() and ASCII_PRINTABLE_RE.match(k.strip())]
     if not keys:
@@ -309,7 +327,7 @@ async def translate_stream(
                 attempt_started = time.monotonic()
                 first_line_logged = False
                 async for item in _try_one_key(
-                    model, keys[key_index], resolved_prompt, chunk_text, thinking_budget
+                    model, keys[key_index], resolved_prompt, chunk_text, thinking_budget, provider
                 ):
                     if item["event"] == "_attempt_failed":
                         attempt_failed = item

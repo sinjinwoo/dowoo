@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -28,6 +29,8 @@ import java.util.regex.Pattern;
 public class ApiKeySettingsService {
 
     private static final Pattern ASCII_PRINTABLE = Pattern.compile("^[\\x21-\\x7E]+$");
+    private static final Pattern MODEL_ID = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}");
+    private static final Set<String> PROVIDERS = Set.of("gemini", "openai");
 
     private final ApiKeySettingRepository apiKeySettingRepository;
     private final ApiKeyRepository apiKeyRepository;
@@ -47,7 +50,10 @@ public class ApiKeySettingsService {
                 setting != null ? setting.getModel() : null,
                 setting != null ? setting.getThinkingBudget() : null,
                 DefaultModelOrder.parseOrDefault(setting != null ? setting.getModelOrder() : null),
-                items);
+                customModels(setting),
+                items,
+                setting != null ? setting.getProvider() : "gemini",
+                setting != null && setting.getOpenaiKey() != null ? mask(apiKeyCipher.decrypt(setting.getOpenaiKey())) : null);
     }
 
     @Transactional
@@ -66,13 +72,8 @@ public class ApiKeySettingsService {
         }
 
         UUID userId = currentUserProvider.currentUserId();
-        User userRef = userRepository.getReferenceById(userId);
-
-        ApiKeySetting setting = apiKeySettingRepository.findByUserId(userId).orElseGet(() -> {
-            ApiKeySetting s = new ApiKeySetting();
-            s.setUser(userRef);
-            return s;
-        });
+        User user = lockSettingsOwner(userId);
+        ApiKeySetting setting = findOrCreateSetting(userId, user);
         setting.setModel(request.model());
         setting.setThinkingBudget(request.thinkingBudget());
         if (request.modelOrder() != null) {
@@ -88,7 +89,7 @@ public class ApiKeySettingsService {
             List<ApiKey> newKeys = new ArrayList<>();
             for (int i = 0; i < request.apiKeys().size(); i++) {
                 ApiKey key = new ApiKey();
-                key.setUser(userRef);
+                key.setUser(user);
                 key.setEncryptedKey(apiKeyCipher.encrypt(request.apiKeys().get(i)));
                 key.setKeyOrder(i);
                 key.setCreatedAt(OffsetDateTime.now());
@@ -98,6 +99,105 @@ public class ApiKeySettingsService {
         }
 
         return get();
+    }
+
+    @Transactional
+    public ApiSettingsResponse addCustomModel(String modelId) {
+        if (!MODEL_ID.matcher(modelId).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MODEL_ID",
+                    "모델 ID는 영문 또는 숫자로 시작하고 최대 100자까지 입력할 수 있습니다.");
+        }
+
+        UUID userId = currentUserProvider.currentUserId();
+        ApiKeySetting setting = findOrCreateSetting(userId, lockSettingsOwner(userId));
+        List<String> models = new ArrayList<>(customModels(setting));
+        if (!models.contains(modelId)) {
+            models.add(modelId);
+            saveCustomModels(setting, models);
+        }
+        return get();
+    }
+
+    @Transactional
+    public ApiSettingsResponse deleteCustomModel(String modelId) {
+        UUID userId = currentUserProvider.currentUserId();
+        lockSettingsOwner(userId);
+        ApiKeySetting setting = apiKeySettingRepository.findByUserId(userId).orElse(null);
+        List<String> models = new ArrayList<>(customModels(setting));
+        if (models.remove(modelId)) {
+            if (modelId.equals(setting.getModel())) {
+                setting.setModel(null);
+            }
+            saveCustomModels(setting, models);
+        }
+        return get();
+    }
+
+    @Transactional
+    public ApiSettingsResponse changeProvider(String provider) {
+        if (!PROVIDERS.contains(provider)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PROVIDER", "지원하지 않는 번역 프로바이더입니다.");
+        }
+        UUID userId = currentUserProvider.currentUserId();
+        ApiKeySetting setting = findOrCreateSetting(userId, lockSettingsOwner(userId));
+        if (!provider.equals(setting.getProvider())) {
+            // 이전 프로바이더의 모델 ID로 새 프로바이더를 부르지 않도록 자동(기본 모델)으로 되돌린다.
+            setting.setModel(null);
+        }
+        setting.setProvider(provider);
+        setting.setUpdatedAt(OffsetDateTime.now());
+        apiKeySettingRepository.save(setting);
+        return get();
+    }
+
+    @Transactional
+    public ApiSettingsResponse saveOpenaiKey(String rawKey) {
+        if (!ASCII_PRINTABLE.matcher(rawKey).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_API_KEY_FORMAT",
+                    "API 키에 사용할 수 없는 문자가 포함되어 있습니다.");
+        }
+        UUID userId = currentUserProvider.currentUserId();
+        ApiKeySetting setting = findOrCreateSetting(userId, lockSettingsOwner(userId));
+        setting.setOpenaiKey(apiKeyCipher.encrypt(rawKey));
+        setting.setUpdatedAt(OffsetDateTime.now());
+        apiKeySettingRepository.save(setting);
+        return get();
+    }
+
+    @Transactional
+    public ApiSettingsResponse deleteOpenaiKey() {
+        apiKeySettingRepository.findByUserId(currentUserProvider.currentUserId()).ifPresent(setting -> {
+            setting.setOpenaiKey(null);
+            setting.setUpdatedAt(OffsetDateTime.now());
+            apiKeySettingRepository.save(setting);
+        });
+        return get();
+    }
+
+    private User lockSettingsOwner(UUID userId) {
+        // The user row exists even before the first settings write.
+        return userRepository.findByIdForUpdate(userId).orElseThrow(() ->
+                new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "인증이 필요합니다."));
+    }
+
+    private ApiKeySetting findOrCreateSetting(UUID userId, User user) {
+        return apiKeySettingRepository.findByUserId(userId).orElseGet(() -> {
+            ApiKeySetting setting = new ApiKeySetting();
+            setting.setUser(user);
+            return setting;
+        });
+    }
+
+    private List<String> customModels(ApiKeySetting setting) {
+        return setting == null || setting.getCustomModels() == null
+                ? List.of()
+                : List.of(setting.getCustomModels().split(","));
+    }
+
+    private void saveCustomModels(ApiKeySetting setting, List<String> models) {
+        setting.setCustomModels(models.isEmpty() ? null : String.join(",", models));
+        setting.setUpdatedAt(OffsetDateTime.now());
+        apiKeySettingRepository.save(setting);
     }
 
     @Transactional

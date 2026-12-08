@@ -11,6 +11,7 @@ export interface BadgeSelectProps<T extends string = string> {
   value: T
   options: BadgeSelectOption<T>[]
   onChange: (value: T) => void
+  disabled?: boolean
 }
 
 const badgeToneClasses: Record<'free' | 'paid', string> = {
@@ -33,6 +34,7 @@ export default function BadgeSelect<T extends string = string>({
   value,
   options,
   onChange,
+  disabled,
 }: BadgeSelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -55,6 +57,7 @@ export default function BadgeSelect<T extends string = string>({
       {label && <span className="mb-1 block text-sm text-gray-700 dark:text-gray-300">{label}</span>}
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setIsOpen((prev) => !prev)}
         className="flex w-full items-center justify-between rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
         aria-haspopup="listbox"
@@ -67,7 +70,7 @@ export default function BadgeSelect<T extends string = string>({
         </span>
       </button>
 
-      {isOpen && (
+      {isOpen && !disabled && (
         <ul
           role="listbox"
           className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-gray-300 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"

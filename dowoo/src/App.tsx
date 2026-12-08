@@ -25,6 +25,11 @@ import { getChapter, createChapter } from './api/chapters'
 import {
   getApiSettings,
   saveModelSettings,
+  addCustomModel,
+  deleteCustomModel,
+  saveProvider,
+  saveOpenaiKey,
+  deleteOpenaiKey,
   addApiKey,
   addApiKeys,
   deleteApiKey,
@@ -66,9 +71,12 @@ function App() {
   const [activeChapter, setActiveChapter] = useState<Chapter | null>(null)
 
   const [apiSettings, setApiSettings] = useState<ApiSettingsResponse>({
+    provider: 'gemini',
+    openaiKey: null,
     model: '',
     thinkingBudget: null,
     modelOrder: [],
+    customModels: [],
     apiKeys: [],
   })
   const [theme, setTheme] = useState<ThemeSettings>(defaultTheme)
@@ -499,17 +507,38 @@ function App() {
       <SettingsDrawer
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
+        provider={apiSettings.provider ?? 'gemini'}
+        openaiKey={apiSettings.openaiKey ?? null}
+        onProviderChange={async (provider) => {
+          const saved = await saveProvider(provider)
+          setApiSettings((prev) => ({ ...prev, provider: saved.provider, model: saved.model }))
+        }}
+        onOpenaiKeyChange={async (key) => {
+          const saved = await (key ? saveOpenaiKey(key) : deleteOpenaiKey())
+          setApiSettings((prev) => ({ ...prev, openaiKey: saved.openaiKey }))
+        }}
         model={apiSettings.model ?? ''}
         apiKeys={apiSettings.apiKeys}
         modelOrder={apiSettings.modelOrder}
-        onModelChange={(model) => void saveModelSettings(model, apiSettings.thinkingBudget ?? undefined).then(setApiSettings)}
-        onModelOrderChange={(order) =>
-          void saveModelSettings(apiSettings.model ?? '', apiSettings.thinkingBudget ?? undefined, order).then(
-            setApiSettings
-          )
-        }
-        onAddApiKey={(key) => void addApiKey(key).then(setApiSettings)}
-        onAddApiKeys={(keys) => void addApiKeys(keys).then(setApiSettings)}
+        customModels={apiSettings.customModels ?? []}
+        onModelChange={async (model) => {
+          const saved = await saveModelSettings(model, apiSettings.thinkingBudget ?? undefined)
+          setApiSettings((prev) => ({ ...prev, model: saved.model }))
+        }}
+        onModelOrderChange={async (order) => {
+          const saved = await saveModelSettings(apiSettings.model ?? '', apiSettings.thinkingBudget ?? undefined, order)
+          setApiSettings((prev) => ({ ...prev, modelOrder: saved.modelOrder }))
+        }}
+        onAddCustomModel={async (model) => {
+          const saved = await addCustomModel(model)
+          setApiSettings((prev) => ({ ...prev, customModels: saved.customModels }))
+        }}
+        onDeleteCustomModel={async (model) => {
+          const saved = await deleteCustomModel(model)
+          setApiSettings((prev) => ({ ...prev, model: saved.model, customModels: saved.customModels }))
+        }}
+        onAddApiKey={(key) => void addApiKey(key).then(({ apiKeys }) => setApiSettings((prev) => ({ ...prev, apiKeys })))}
+        onAddApiKeys={(keys) => void addApiKeys(keys).then(({ apiKeys }) => setApiSettings((prev) => ({ ...prev, apiKeys })))}
         onDeleteApiKey={(keyId) => {
           void deleteApiKey(keyId)
           setApiSettings((prev) => ({ ...prev, apiKeys: prev.apiKeys.filter((k) => k.id !== keyId) }))
