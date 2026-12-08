@@ -166,6 +166,10 @@ public class TranslateService {
         requestBody.put("systemPrompt", systemPrompt);
         requestBody.put("translationNote", translationNote);
         requestBody.put("originalText", chapter.getOriginalText());
+        // 붙여넣기 챕터의 제목은 본문 앞 10자를 자른 것이라 제목으로 번역하지 않는다.
+        if (!"pasted".equals(novel.getSiteName())) {
+            requestBody.put("title", chapter.getTitle());
+        }
 
         SseEmitter emitter = new SseEmitter(0L);
         ActiveTranslation job = new ActiveTranslation();
@@ -312,6 +316,10 @@ public class TranslateService {
 
                     if ("line".equals(eventName)) {
                         collectLine(translatedLines, dataJson);
+                    } else if ("title".equals(eventName)) {
+                        if (!job.isSuperseded()) {
+                            saveTranslatedTitle(novelId, chapterId, dataJson);
+                        }
                     } else if ("done".equals(eventName)) {
                         if (!job.isSuperseded()) {
                             persistTranslation(novelId, chapterId, dataJson);
@@ -379,6 +387,18 @@ public class TranslateService {
             saveTranslatedText(novelId, chapterId, node.path("translatedText").asText(""));
         } catch (Exception ignored) {
             // done 이벤트 파싱/저장 실패는 스트림 자체의 성공 여부와 무관하므로 조용히 무시한다.
+        }
+    }
+
+    private void saveTranslatedTitle(UUID novelId, UUID chapterId, String titleDataJson) {
+        try {
+            String title = objectMapper.readTree(titleDataJson).path("text").asText("");
+            chapterRepository.findByIdAndNovelId(chapterId, novelId).ifPresent(chapter -> {
+                chapter.setTranslatedTitle(title);
+                chapterRepository.save(chapter);
+            });
+        } catch (Exception ignored) {
+            // 제목 저장 실패 때문에 본문 번역 스트림을 실패시키지 않는다.
         }
     }
 

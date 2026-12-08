@@ -225,6 +225,7 @@ function App() {
           setStreamingText(accumulated)
         },
         onProgress: setStreamingProgress,
+        onTitle: (title) => setActiveChapter((prev) => (prev && prev.id === chapterId ? { ...prev, title } : prev)),
       })
       completed = true
       setActiveChapter((prev) => (prev && prev.id === chapterId ? { ...prev, translatedText: finalText } : prev))

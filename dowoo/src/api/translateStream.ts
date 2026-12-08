@@ -13,6 +13,7 @@ export interface TranslateStreamArgs {
   signal: AbortSignal
   onLine: (line: string) => void
   onProgress?: (percent: number) => void
+  onTitle?: (title: string) => void
 }
 
 interface SseErrorData {
@@ -20,7 +21,7 @@ interface SseErrorData {
   message?: string
 }
 
-// Core API의 §7.1 SSE 스트림(start/line/progress/done/error)을 소비한다.
+// Core API의 §7.1 SSE 스트림(start/title/line/progress/done/error)을 소비한다.
 // fetch의 body ReadableStream을 직접 파싱한다 - EventSource는 GET만 지원해 POST 스트림엔 못 쓴다.
 export async function translateStream({
   novelId,
@@ -28,6 +29,7 @@ export async function translateStream({
   signal,
   onLine,
   onProgress,
+  onTitle,
 }: TranslateStreamArgs): Promise<string> {
   const streamUrl = `${API_BASE}/api/v1/novels/${novelId}/chapters/${chapterId}/translate/stream`
 
@@ -90,6 +92,8 @@ export async function translateStream({
 
           if (eventName === 'line') {
             onLine((data as { text?: string }).text ?? '')
+          } else if (eventName === 'title') {
+            onTitle?.((data as { text?: string }).text ?? '')
           } else if (eventName === 'progress') {
             onProgress?.((data as { percent?: number }).percent ?? 0)
           } else if (eventName === 'done') {

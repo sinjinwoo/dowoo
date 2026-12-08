@@ -25,10 +25,10 @@ def _mock_openai(handler):
     )
 
 
-async def _translate(text):
+async def _translate(text, title=""):
     return [item async for item in translate_stream(
         api_keys=["sk-test"], models=["gpt-6-luna"], system_prompt="규칙 {{memo}}", translation_note="용어",
-        original_text=text, thinking_budget=None, provider="openai",
+        original_text=text, thinking_budget=None, provider="openai", title=title,
     )]
 
 
@@ -65,3 +65,35 @@ async def test_openai_error_message_is_passed_through():
 
     assert events[-1] == {"event": "error", "data": {
         "code": "QUOTA_EXCEEDED", "message": "OpenAI 오류(429): You exceeded your current quota"}}
+
+
+async def _translate_with_title(original, title, reply):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, text=_sse({"type": "response.output_text.delta", "delta": reply}))
+
+    with _mock_openai(handler):
+        events = await _translate(original, title)
+    titles = [e["data"]["text"] for e in events if e["event"] == "title"]
+    lines = [e["data"]["text"] for e in events if e["event"] == "line"]
+    return json.loads(requests[0].content)["input"], titles, lines, events[-1]["data"]["translatedText"]
+
+
+async def test_title_is_sent_as_first_line_and_split_out():
+    sent, titles, lines, done = await _translate_with_title("第一行\n第二行", "第一章 开始", "제1장 시작\n첫 줄\n둘째 줄")
+
+    assert sent == "第一章 开始\n第一行\n第二行"
+    assert titles == ["제1장 시작"]
+    assert lines == ["첫 줄", "둘째 줄"]
+    assert done == "첫 줄\n둘째 줄"
+
+
+async def test_title_already_in_body_is_not_duplicated_and_stays_in_body():
+    sent, titles, lines, done = await _translate_with_title("第一章 开始\n第一行", "第一章\u3000开始", "제1장 시작\n첫 줄")
+
+    assert sent == "第一章 开始\n第一行"
+    assert titles == ["제1장 시작"]
+    assert lines == ["제1장 시작", "첫 줄"]
+    assert done == "제1장 시작\n첫 줄"

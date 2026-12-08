@@ -291,6 +291,7 @@ async def translate_stream(
     original_text: str,
     thinking_budget: Optional[int],
     provider: str = "gemini",
+    title: str = "",
 ) -> AsyncIterator[dict]:
     keys = [k.strip() for k in api_keys if k.strip() and ASCII_PRINTABLE_RE.match(k.strip())]
     if not keys:
@@ -304,7 +305,13 @@ async def translate_stream(
     total_lines = max(1, len(original_text.split("\n")))
     yield {"event": "start", "data": {"totalLines": total_lines}}
 
-    chunks = _split_into_chunks(original_text)
+    # 챕터 제목은 본문 맥락을 보고 번역하도록 첫 줄에 붙여 보내고, 돌아온 첫 줄을 title 이벤트로 떼어낸다.
+    # 본문 첫 줄이 이미 제목이면(사이트에 따라 다름) 또 붙이지 않고, 번역된 첫 줄을 본문에도 남긴다 -
+    # 같은 줄이 두 번 들어가면 모델이 하나로 합쳐 원문/번역 줄 매칭이 한 칸씩 밀릴 수 있다.
+    title = " ".join((title or "").split())  # 제목에 줄바꿈이 섞여 있으면 본문 줄 수가 어긋나므로 한 줄로 편다.
+    first_line = next((ln for ln in original_text.split("\n") if ln.strip()), "")
+    title_in_body = bool(title) and "".join(first_line.split()) == "".join(title.split())
+    chunks = _split_into_chunks(f"{title}\n{original_text}" if title and not title_in_body else original_text)
     all_lines: list[str] = []
     line_count = 0
     model_start_index = 0
@@ -326,6 +333,7 @@ async def translate_stream(
                 attempt_failed = None
                 attempt_started = time.monotonic()
                 first_line_logged = False
+                expect_title = bool(title) and chunk_number == 1
                 async for item in _try_one_key(
                     model, keys[key_index], resolved_prompt, chunk_text, thinking_budget, provider
                 ):
@@ -341,6 +349,14 @@ async def translate_stream(
                     # _line - 도착하는 대로 바로 실제 line/progress 이벤트로 내보내 실시간
                     # 스트리밍을 유지한다(청크가 끝날 때까지 모아뒀다가 한 번에 내보내지 않음).
                     line = item["data"]
+                    if expect_title and line.strip():
+                        expect_title = False
+                        # ponytail: 길이로만 제목을 가려낸다 - 모델이 제목 줄을 빼먹었을 때 긴 첫 문단이 제목으로
+                        # 빠져 본문에서 사라지는 것만 막는다. 짧은 첫 문단까지 가리려면 제목에 표식을 붙여 보내야 한다.
+                        if len(line) <= len(title) * 3 + 20:
+                            yield {"event": "title", "data": {"text": line.strip()}}
+                            if not title_in_body:
+                                continue
                     all_lines.append(line)
                     yield {"event": "line", "data": {"index": line_count, "text": line}}
                     line_count += 1

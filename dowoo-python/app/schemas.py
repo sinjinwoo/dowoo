@@ -15,3 +15,4 @@ class TranslateRequest(BaseModel):
     systemPrompt: str
     translationNote: Optional[str] = ""
     originalText: str
+    title: Optional[str] = ""

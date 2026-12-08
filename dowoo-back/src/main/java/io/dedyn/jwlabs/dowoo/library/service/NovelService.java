@@ -161,7 +161,8 @@ public class NovelService {
         String effectiveLang = StringUtils.hasText(lang) ? lang : "translated";
         StringBuilder sb = new StringBuilder();
         for (Chapter c : chapters) {
-            sb.append(StringUtils.hasText(c.getTitle()) ? c.getTitle() : "").append("\n\n");
+            String title = "original".equals(effectiveLang) ? c.getTitle() : c.displayTitle();
+            sb.append(StringUtils.hasText(title) ? title : "").append("\n\n");
             switch (effectiveLang) {
                 case "original" -> sb.append(nullToEmpty(c.getOriginalText()));
                 case "both" -> sb.append(nullToEmpty(c.getTranslatedText()))
@@ -184,7 +185,7 @@ public class NovelService {
         long chapterCount = chapterRepository.countByNovelId(novel.getId());
         String lastReadChapterTitle = novel.getLastReadChapterIndex() != null
                 ? chapterRepository.findByNovelIdAndChapterIndex(novel.getId(), novel.getLastReadChapterIndex())
-                        .map(Chapter::getTitle)
+                        .map(Chapter::displayTitle)
                         .orElse(null)
                 : null;
         return new NovelSummaryResponse(
@@ -195,7 +196,7 @@ public class NovelService {
 
     private NovelDetailResponse toDetail(Novel novel, Prompt prompt, List<Chapter> chapters) {
         List<ChapterSummaryResponse> chapterSummaries = chapters.stream()
-                .map(c -> new ChapterSummaryResponse(c.getId(), c.getTitle(), c.getSourceUrl(), c.getChapterIndex()))
+                .map(c -> new ChapterSummaryResponse(c.getId(), c.displayTitle(), c.getSourceUrl(), c.getChapterIndex()))
                 .toList();
         return new NovelDetailResponse(
                 novel.getId(), novel.getTitle(), novel.getOriginalTitle(), novel.getCoverUrl(),

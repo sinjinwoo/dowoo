@@ -35,6 +35,9 @@ public class Chapter {
     @Column(name = "translated_text", columnDefinition = "text")
     private String translatedText;
 
+    @Column(name = "translated_title", columnDefinition = "text")
+    private String translatedTitle;
+
     @Column(name = "prev_url")
     private String prevUrl;
 
@@ -49,4 +52,9 @@ public class Chapter {
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
+
+    /** 화면/내보내기용 제목 - 번역된 제목이 있으면 그걸, 아직 없으면 원문 제목. */
+    public String displayTitle() {
+        return translatedTitle != null && !translatedTitle.isBlank() ? translatedTitle : title;
+    }
 }

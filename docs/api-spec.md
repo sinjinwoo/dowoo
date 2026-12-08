@@ -754,8 +754,8 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI 키를 저장(교체)한다. Gemini 키�
 동작 순서:
 1. Core API가 자기 DB에서 해당 챕터의 `original_text`, 소설이 참조하는 `prompts` 행(없으면 사용자의 기본 프롬프트, 시스템 프롬프트/번역 노트), 로그인 사용자의 `api_keys`(복호화)·`model`·`thinking_budget`을 모두 조회한다.
 2. 조회한 값을 그대로 body에 담아 AI API의 `POST /internal/translate/stream`(9.2)을 호출한다.
-3. AI API가 돌려주는 SSE 이벤트(`start`/`line`/`progress`/`done`/`error`)를 프론트에 그대로 릴레이(relay)한다.
-4. `done` 이벤트를 받으면 Core API가 즉시 `chapters.translated_text`를 갱신해 저장한다 (프론트가 3.3을 별도로 호출할 필요 없음).
+3. AI API가 돌려주는 SSE 이벤트(`start`/`title`/`line`/`progress`/`done`/`error`)를 프론트에 그대로 릴레이(relay)한다.
+4. `done` 이벤트를 받으면 Core API가 즉시 `chapters.translated_text`를 갱신해 저장한다 (프론트가 3.3을 별도로 호출할 필요 없음). `title` 이벤트는 받는 즉시 `chapters.translated_title`에 저장하고, 이후 챕터/서재 응답의 `title`은 번역 제목이 있으면 그 값을 내보낸다(원문 제목 `chapters.title`은 그대로 보존, TXT 내보내기의 `original` 모드만 원문 제목 사용).
 
 이 흐름 덕분에 AI API는 DB나 사용자 인증을 전혀 몰라도 되는 순수 계산 서비스로 남는다. 이 요청 자체는 인증 필요(`Authorization: Bearer`).
 
@@ -764,6 +764,7 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI 키를 저장(교체)한다. Gemini 키�
 | event | data 예시 | 설명 |
 | --- | --- | --- |
 | `start` | `{ "totalLines": 84 }` | 원문을 줄 단위로 나눈 총 라인 수 (진행률 계산 기준) |
+| `title` | `{ "text": "제624장 돌파" }` | 번역된 챕터 제목. 요청에 `title`이 있을 때 본문보다 먼저 한 번 온다(없을 수도 있음). `line`의 `index`/진행률에 포함되지 않는다 |
 | `line` | `{ "index": 0, "text": "그날 하늘은 유난히 붉었다." }` | 번역된 한 줄. 도착 즉시 화면에 줄 단위로 표시 |
 | `progress` | `{ "percent": 42 }` | 원형 로딩 인디케이터용 진행률(0~100). `receivedLines / totalLines` 기준, 완료 전까지 최대 95%로 캡핑 |
 | `done` | `{ "translatedText": "……전체 번역문……" }` | 스트림 종료. Core API에 저장(3.3)은 이 이벤트 수신 후 프론트가 수행 |
@@ -851,12 +852,14 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI 키를 저장(교체)한다. Gemini 키�
 | systemPrompt | String | `{{memo}}` 치환 전 원본 템플릿 | ✅ |
 | translationNote | String | `{{memo}}`에 들어갈 값 | ❌ |
 | originalText | String | 번역할 원문 | ✅ |
+| title | String | 챕터 원문 제목. 있으면 원문 첫 줄에 붙여 본문 맥락과 함께 번역하고, 돌아온 첫 줄을 `title` 이벤트로 떼어낸다(본문 첫 줄이 이미 제목이면 붙이지 않고 그 줄을 본문에도 남긴다). Core API는 붙여넣기 챕터엔 보내지 않는다 | ❌ |
 
 **📥 Response**: `Content-Type: text/event-stream`
 
 | event | data 예시 | 설명 |
 | --- | --- | --- |
 | `start` | `{ "totalLines": 84 }` | 원문을 줄 단위로 나눈 총 라인 수 (진행률 계산 기준) |
+| `title` | `{ "text": "제624장 돌파" }` | 번역된 챕터 제목. 요청에 `title`이 있을 때 본문보다 먼저 한 번 온다(없을 수도 있음). `line`의 `index`/진행률에 포함되지 않는다 |
 | `line` | `{ "index": 0, "text": "그날 하늘은 유난히 붉었다." }` | 번역된 한 줄 |
 | `progress` | `{ "percent": 42 }` | 진행률(0~100). `receivedLines / totalLines` 기준, 완료 전까지 최대 95%로 캡핑 |
 | `done` | `{ "translatedText": "……전체 번역문……" }` | 스트림 종료 |

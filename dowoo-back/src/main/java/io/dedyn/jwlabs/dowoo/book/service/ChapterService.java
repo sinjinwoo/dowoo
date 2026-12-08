@@ -84,7 +84,7 @@ public class ChapterService {
 
     private ChapterResponse toResponse(Chapter chapter) {
         return new ChapterResponse(
-                chapter.getId(), chapter.getNovel().getId(), chapter.getTitle(), chapter.getSourceUrl(),
+                chapter.getId(), chapter.getNovel().getId(), chapter.displayTitle(), chapter.getSourceUrl(),
                 chapter.getOriginalText(), chapter.getTranslatedText(), chapter.getPrevUrl(), chapter.getNextUrl(),
                 chapter.getChapterIndex());
     }
