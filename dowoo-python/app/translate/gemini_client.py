@@ -18,6 +18,14 @@ HANGUL_RE = re.compile(r"[가-힣]")
 CJK_RE = re.compile(r"[가-힣一-鿿㐀-䶿]")
 # 판단하기에 텍스트가 너무 짧으면(고유명사 한두 개 등) 오탐 위험이 커서 검사를 건너뛴다.
 UNTRANSLATED_CHECK_MIN_CHARS = 20
+# 스트리밍 중 원문 베끼기 판정은 본문이 이만큼(한글+한자 글자 수) 모인 뒤에 한 번 한다 - 첫 줄 한두 개만
+# 보고 판정하면 원문 그대로 둔 장 제목 같은 줄 때문에 멀쩡한 번역을 버리는 오판이 났다.
+UNTRANSLATED_JUDGE_AFTER_CHARS = 200
+# 장 제목(第12章 …)은 모델이 원문 그대로 두는 경우가 많아 원문 베끼기 판정에서 뺀다.
+CHAPTER_HEADING_RE = re.compile(r"^\s*第\s*[\d零〇一二两兩三四五六七八九十百千万萬]+\s*[章节節回卷]")
+# 첫 텍스트가 이 시간(초) 안에 안 오면 멈춘 요청으로 보고 다음 키로 넘긴다 - thinking이 low 이하면
+# 첫 줄은 보통 10초 안에 온다(2026-11-13 실측 6~8초).
+FIRST_TEXT_TIMEOUT_SECONDS = 30
 # 이 비율 밑으로 한글이 나오면 "원문을 그대로 베낀" 것으로 간주한다 - 정상 번역도 한자
 # 고유명사를 섞어 쓰지만 이 정도로 한글 비율이 낮아지지는 않는다.
 UNTRANSLATED_HANGUL_RATIO = 0.3
@@ -128,6 +136,11 @@ def _looks_untranslated(text: str) -> bool:
     return (hangul_count / cjk_count) < UNTRANSLATED_HANGUL_RATIO
 
 
+def _judged_text(lines: list[str]) -> str:
+    """원문 베끼기 판정 대상 - 장 제목 줄은 뺀다."""
+    return "\n".join(line for line in lines if not CHAPTER_HEADING_RE.match(line))
+
+
 def _to_error_payload(exc: Exception) -> dict:
     status = _get_status(exc)
     if isinstance(exc, openai_client.OpenAIError):
@@ -176,76 +189,89 @@ async def _try_one_key(
     실시간 스트리밍을 유지한다 - 청크 전체를 모았다가 한 번에 내보내면 화면이 멈춰있다가
     번역이 다 끝나야 한꺼번에 나타나는 것처럼 보인다.
     다만 원문을 그대로 베끼는 응답(예: flash-lite가 지침을 무시하고 중국어 원문을 그대로
-    반환하는 경우)인지 판단할 만큼의 분량(UNTRANSLATED_CHECK_MIN_CHARS)이 모이기 전까지는
-    줄을 버퍼링했다가 판정 후 한꺼번에 내보낸다 - 체감 지연은 첫 한두 줄 정도라 실시간성은
+    반환하는 경우)인지 판단할 만큼의 분량(UNTRANSLATED_JUDGE_AFTER_CHARS)이 모이기 전까지는
+    줄을 버퍼링했다가 판정 후 한꺼번에 내보낸다 - 체감 지연은 첫 몇 줄 정도라 실시간성은
     거의 그대로 유지되면서도, 실패로 판정된 줄은 프론트에 노출되기 전에 걸러낼 수 있다.
+    그만큼 모이기 전에 스트림이 끝나면(짧은 청크) 남은 줄로 판정한다.
     미번역 판정은 같은 (모델, 키)로 최대 UNTRANSLATED_MAX_ATTEMPTS번까지 조용히 재시도한다 -
     키/모델 자체보다 샘플링 변동성 때문인 경우가 많아, 바로 다음 키로 넘기기 전에 몇 번
     더 찔러보는 편이 저렴하고 효과적이다. 이 재시도들은 사용자 화면에 전혀 노출되지 않는다.
     재시도 사이에는 UNTRANSLATED_RETRY_BACKOFF_SECONDS만큼 대기한다 - 같은 키로 딜레이 없이
     연달아 요청하면 RPM 한도에 걸릴 수 있기 때문이다. 다른 키로 넘어갈 때는 별도 쿼터
-    버킷이라 보고 대기 없이 바로 요청한다."""
+    버킷이라 보고 대기 없이 바로 요청한다.
+    첫 텍스트가 FIRST_TEXT_TIMEOUT_SECONDS 안에 안 오면 멈춘 요청으로 보고 다음 키로 넘긴다."""
     client = None if provider == "openai" else genai.Client(api_key=api_key)
     generation_config: dict = {}
     thinking_level = _thinking_level_for(model, thinking_budget)
     if thinking_level is not None:
         generation_config["thinking_level"] = thinking_level
+    # Gemini medium/high thinking은 첫 줄 전에 생각만 몇 분 걸릴 수 있어(docs/troubleshooting/18) 시간 제한을 두지 않는다.
+    # OpenAI는 항상 reasoning.effort=none이라 thinking 설정과 무관하게 제한한다.
+    fast_start = provider == "openai" or thinking_level in (None, "minimal", "low")
+    first_text_timeout = FIRST_TEXT_TIMEOUT_SECONDS if fast_start else None
 
     for attempt in range(UNTRANSLATED_MAX_ATTEMPTS):
         is_last_attempt = attempt == UNTRANSLATED_MAX_ATTEMPTS - 1
         buffer = ""
         translated_lines: list[str] = []
         pending_lines: list[str] = []
-        pending_cjk_count = 0
+        judged_cjk_count = 0
         passed_check = False
         failed_untranslated = False
-
-        def _consume(line: str) -> bool:
-            """줄 하나를 판정 버퍼에 추가한다. False면 원문을 그대로 베낀 것으로 판단되어
-            이 시도 전체를 실패 처리해야 한다는 뜻이다."""
-            nonlocal pending_cjk_count, passed_check
-            pending_lines.append(line)
-            pending_cjk_count += len(CJK_RE.findall(line))
-            if passed_check or pending_cjk_count < UNTRANSLATED_CHECK_MIN_CHARS:
-                return True
-            return not _looks_untranslated("\n".join(pending_lines))
+        first_text_deadline = asyncio.timeout(first_text_timeout)
 
         try:
             if provider == "openai":
                 deltas = openai_client.stream_text(model, api_key, resolved_prompt, chunk_text)
             else:
                 deltas = _gemini_text_stream(client, model, resolved_prompt, chunk_text, generation_config)
-            async for text in deltas:
-                buffer += text
-                while "\n" in buffer:
-                    line, buffer = buffer.split("\n", 1)
-                    if not _consume(line):
-                        failed_untranslated = True
-                        break
-                    if not passed_check and pending_cjk_count >= UNTRANSLATED_CHECK_MIN_CHARS:
+            async with first_text_deadline:
+                async for text in deltas:
+                    # 응답이 시작됐으면 이후로는 시간 제한을 끈다 - 아래 yield는 전부 이 뒤에만 일어난다.
+                    first_text_deadline.reschedule(None)
+                    buffer += text
+                    while "\n" in buffer:
+                        line, buffer = buffer.split("\n", 1)
+                        if passed_check:
+                            translated_lines.append(line)
+                            yield {"event": "_line", "data": line}
+                            continue
+                        pending_lines.append(line)
+                        if not CHAPTER_HEADING_RE.match(line):
+                            judged_cjk_count += len(CJK_RE.findall(line))
+                        if judged_cjk_count < UNTRANSLATED_JUDGE_AFTER_CHARS:
+                            continue
+                        if _looks_untranslated(_judged_text(pending_lines)):
+                            failed_untranslated = True
+                            break
                         passed_check = True
-                    if passed_check:
                         for pending in pending_lines:
                             translated_lines.append(pending)
                             yield {"event": "_line", "data": pending}
                         pending_lines = []
-                if failed_untranslated:
-                    break
+                    if failed_untranslated:
+                        break
             # 미번역 판정으로 중간에 끊었으면 남은 생성을 바로 끊는다(OpenAI는 연결이 열려 있는 동안 계속 과금된다).
             await deltas.aclose()
 
-            if not failed_untranslated and buffer:
-                if _consume(buffer):
-                    passed_check = True  # 스트림이 끝났으니 남은 버퍼는 그대로 확정한다.
+            if not failed_untranslated:
+                # 판정 분량이 모이기 전에 스트림이 끝났으면(짧은 청크) 남은 줄로 판정하고 내보낸다.
+                if buffer:
+                    pending_lines.append(buffer)
+                if not passed_check and _looks_untranslated(_judged_text(pending_lines)):
+                    failed_untranslated = True
+                else:
                     for pending in pending_lines:
                         translated_lines.append(pending)
                         yield {"event": "_line", "data": pending}
                     pending_lines = []
-                else:
-                    failed_untranslated = True
 
             if failed_untranslated:
-                logger.info("translate: untranslated passthrough model=%s attempt=%d", model, attempt + 1)
+                # 버린 응답 앞부분을 남겨 두면 오판인지 진짜 원문 베끼기인지 로그만 보고 알 수 있다.
+                logger.info(
+                    "translate: untranslated passthrough model=%s attempt=%d head=%r",
+                    model, attempt + 1, "\n".join(pending_lines)[:100],
+                )
                 if not is_last_attempt:
                     # 같은 (모델, 키)로 조용히 재시도 - 아직 아무 줄도 내보내지 않았다. 딜레이 없이
                     # 바로 재요청하면 RPM 한도에 걸릴 수 있어 재시도 전에 잠시 쉰다.
@@ -270,6 +296,14 @@ async def _try_one_key(
             }
             return
         except Exception as exc:
+            if first_text_deadline.expired():
+                yield {
+                    "event": "_attempt_failed",
+                    "data": {"code": "UPSTREAM_ERROR", "message": f"모델이 {first_text_timeout}초 안에 응답을 시작하지 않았습니다."},
+                    "retryable": True,
+                    "reason": "first_text_timeout",
+                }
+                return
             error = _to_error_payload(exc)
             yield {"event": "_attempt_failed", "data": error, "retryable": _is_auth_or_quota_error(exc)}
             return

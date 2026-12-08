@@ -11,6 +11,8 @@ fake 스트림을 chunk.text가 아닌 step.delta 이벤트(event_type="step.del
 delta.text=...) 형태로 방출하도록 갱신했다.
 """
 
+import asyncio
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -451,3 +453,80 @@ def test_thinking_level_for_model():
     assert _thinking_level_for("gemini-3.8-flash", 0) == "low"
     # 그 외 단계는 그대로
     assert _thinking_level_for("gemini-4-hydrogen", -1) == "high"
+
+
+# ---- 판정 완화 / 첫 응답 시간 제한 ----
+
+
+async def test_chapter_heading_left_in_chinese_is_not_judged_as_passthrough():
+    # 장 제목만 원문 그대로 두고 본문은 번역한 응답 - 첫 줄만 보고 판정하던 때는 원문 베끼기로 오판해 재시도했다.
+    heading = "第六百三十五章 景陽宮外門執事堂（求月票求推薦求收藏）"
+    body = "모두가 일제히 움직여 서연의 뒤를 따라 남쪽 하늘로 날아갔다."
+    call_count = {"n": 0}
+    client = MagicMock()
+
+    async def interactions_create(**kwargs):
+        call_count["n"] += 1
+        return _fake_stream([f"{heading}\n", body])
+
+    client.aio.interactions.create = interactions_create
+
+    with _patch_genai_client({"key-a": client}):
+        events = await _collect(translate_stream(
+            api_keys=["key-a"], models=["gemini-3.6-flash"], system_prompt="s", translation_note="",
+            original_text="원문", thinking_budget=None,
+        ))
+
+    assert call_count["n"] == 1
+    assert events[-1] == {"event": "done", "data": {"translatedText": f"{heading}\n{body}"}}
+
+
+async def test_long_passthrough_is_caught_once_enough_text_arrives_and_its_head_is_logged(caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    chinese_line = "这是没有被翻译的原文内容测试文本用于检测汉字比例是否过低"
+    bad_client = _client_returning([f"{chinese_line}\n" * 10])  # 280자 - 판정 기준(200자)을 스트리밍 중에 넘긴다
+    good_client = _client_returning(["정상 번역"])
+
+    with _patch_genai_client({"bad-key": bad_client, "good-key": good_client}), \
+            patch("app.translate.gemini_client.random.randrange", return_value=0):
+        events = await _collect(translate_stream(
+            api_keys=["bad-key", "good-key"], models=["gemini-3.6-flash"], system_prompt="s",
+            translation_note="", original_text="원문", thinking_budget=None,
+        ))
+
+    assert [e["data"]["text"] for e in events if e["event"] == "line"] == ["정상 번역"]
+    assert f"head='{chinese_line}" in caplog.text
+
+
+async def test_request_without_first_text_in_time_moves_to_next_key():
+    async def stalled_stream():
+        await asyncio.Event().wait()  # 응답이 영영 시작되지 않는 요청(asyncio.sleep은 autouse 픽스처가 무력화했다)
+        yield _FakeStepDeltaEvent("never")
+
+    stalled_client = MagicMock()
+
+    async def stalled_create(**kwargs):
+        return stalled_stream()
+
+    stalled_client.aio.interactions.create = stalled_create
+
+    with _patch_genai_client({"slow-key": stalled_client, "good-key": _client_returning(["ok"])}), \
+            patch("app.translate.gemini_client.random.randrange", return_value=0), \
+            patch("app.translate.gemini_client.FIRST_TEXT_TIMEOUT_SECONDS", 0.05):
+        events = await _collect(translate_stream(
+            api_keys=["slow-key", "good-key"], models=["gemini-3.6-flash"], system_prompt="s",
+            translation_note="", original_text="원문", thinking_budget=None,
+        ))
+
+    assert events[-1] == {"event": "done", "data": {"translatedText": "ok"}}
+
+
+async def test_short_response_ending_with_newline_is_not_dropped():
+    # 판정 분량에 못 미친 채 줄바꿈으로 끝난 짧은 응답 - 예전에는 보류한 줄을 못 내보내고 빈 응답으로 처리했다.
+    with _patch_genai_client({"key-a": _client_returning(["짧은 번역\n"])}):
+        events = await _collect(translate_stream(
+            api_keys=["key-a"], models=["gemini-3.6-flash"], system_prompt="s", translation_note="",
+            original_text="원문", thinking_budget=None,
+        ))
+
+    assert events[-1] == {"event": "done", "data": {"translatedText": "짧은 번역"}}
