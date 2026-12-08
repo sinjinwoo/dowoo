@@ -879,7 +879,7 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI 키를 저장(교체)한다. Gemini 키�
 - 키 로테이션 정책: 매 요청마다 시작 키를 무작위로 선택 후 순차 폴백(기존 `geminiClient.ts`의 `translateStream` 로직을 그대로 이전). 인증/한도 에러(401/403/429)일 때만 다음 키로 넘어가고, 그 외 에러는 즉시 `error` 이벤트로 종료.
 - `{{memo}}` 플레이스홀더가 포함된 시스템 프롬프트는 AI API가 `translationNote`로 치환한 뒤 Gemini에 전달한다 (`resolveSystemPrompt` 로직 이전).
 - 원문 베끼기 판정: 응답 본문이 200자(장 제목 `第…章` 줄 제외) 모인 뒤에 한 번 판정하고, 그 전에 스트림이 끝나면 남은 줄로 판정한다. 판정으로 버린 응답은 앞 100자를 로그(`head=`)에 남긴다.
-- 첫 텍스트 대기 제한: 30초 안에 첫 텍스트가 오지 않으면 그 키를 포기하고 다음 키로 넘어간다(`FIRST_TEXT_TIMEOUT_SECONDS`). Gemini thinking이 medium/high면 생각만 몇 분 걸릴 수 있어 제한하지 않는다.
+- 첫 텍스트 대기 제한: 30초 안에 첫 텍스트가 오지 않으면 그 키를 포기하고 다음 키로 넘어간다(`FIRST_TEXT_TIMEOUT_SECONDS`). Gemini thinking이 medium/high면 생각만 몇 분 걸릴 수 있어 제한하지 않고, OpenAI는 넘길 키가 하나뿐이라 제한하지 않는다(Core API 유휴 타임아웃 5분 적용).
 
 ---
 

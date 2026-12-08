@@ -3,6 +3,7 @@ provider="openai" 경로를 검증한다. 실제 OpenAI API는 호출하지 않�
 Responses API 스트림(SSE)을 흉내 낸다.
 """
 
+import asyncio
 import json
 from unittest.mock import patch
 
@@ -97,3 +98,15 @@ async def test_title_already_in_body_is_not_duplicated_and_stays_in_body():
     assert titles == ["제1장 시작"]
     assert lines == ["제1장 시작", "첫 줄"]
     assert done == "제1장 시작\n첫 줄"
+
+
+async def test_openai_is_not_cut_by_first_text_timeout():
+    # GPT는 넘길 키가 하나뿐이라 30초 제한 없이 Core API 유휴 타임아웃(5분)까지 기다린다.
+    async def slow_handler(request):
+        await asyncio.sleep(0.2)
+        return httpx.Response(200, text=_sse({"type": "response.output_text.delta", "delta": "늦게 온 번역"}))
+
+    with _mock_openai(slow_handler), patch("app.translate.gemini_client.FIRST_TEXT_TIMEOUT_SECONDS", 0.05):
+        events = await _translate("第一行")
+
+    assert events[-1] == {"event": "done", "data": {"translatedText": "늦게 온 번역"}}

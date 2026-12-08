@@ -206,9 +206,9 @@ async def _try_one_key(
     if thinking_level is not None:
         generation_config["thinking_level"] = thinking_level
     # Gemini medium/high thinking은 첫 줄 전에 생각만 몇 분 걸릴 수 있어(docs/troubleshooting/18) 시간 제한을 두지 않는다.
-    # OpenAI는 항상 reasoning.effort=none이라 thinking 설정과 무관하게 제한한다.
-    fast_start = provider == "openai" or thinking_level in (None, "minimal", "low")
-    first_text_timeout = FIRST_TEXT_TIMEOUT_SECONDS if fast_start else None
+    # OpenAI는 넘길 키가 하나뿐이라 제한하지 않는다 - Core API 유휴 타임아웃(5분)이 그대로 적용된다.
+    limit_first_text = provider != "openai" and thinking_level in (None, "minimal", "low")
+    first_text_timeout = FIRST_TEXT_TIMEOUT_SECONDS if limit_first_text else None
 
     for attempt in range(UNTRANSLATED_MAX_ATTEMPTS):
         is_last_attempt = attempt == UNTRANSLATED_MAX_ATTEMPTS - 1
