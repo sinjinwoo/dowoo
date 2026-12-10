@@ -110,6 +110,33 @@ def test_strips_negative_circled_domain_watermark():
     assert "下一段正文。" in result.splitlines()
 
 
+def test_strips_small_capital_domain_watermark():
+    # ᴛᴡᴋᴀɴ.ᴄᴏᴍ - 작은 대문자(LATIN LETTER SMALL CAPITAL)로 바꿔치기. 612화 원문에 실제로 남았던 형태.
+    ad_line = "【記住本站域名台灣小說網→ᴛᴡᴋᴀɴ.ᴄᴏᴍ】"
+    text = f"{ad_line}\n下一段正文。"
+
+    result = strip_ad_lines(text)
+
+    assert ad_line not in result.splitlines()
+    assert "下一段正文。" in result.splitlines()
+
+
+def test_strips_lookalike_domain_ads_by_chinese_site_name():
+    # 도메인을 모양만 닮은 글자로 바꿔 못 읽는 광고도 한자 사이트 이름(~小說網)으로 잡는다 - DB에 실제로 남아 있던 줄들.
+    ad_lines = (
+        "【寫到這裡我希望讀者記一下我們域名 台灣小說網書庫多，ƚɯƙαɳ.ƈσɱ超全 】",
+        "台灣小說網解無聊，₮₩₭₳₦.₵Ø₥超靠譜",
+        "台湾小说网解无聊，₮₩₭₳₦.₵Ø₥超靠谱",
+        "（請記住 台灣小說網藏書多，ƚɯƙαɳ.ƈσɱ任你讀 網站，觀看最快的章節更新）",
+        "必應搜索「嘚齊小說網」可看本書最新更新章節！",
+        "請記住：ЕⅰХ.О德小.說網、首發只有這一個站，其它點網站隨時斷更哦！",
+    )
+    for ad_line in ad_lines:
+        result = strip_ad_lines(f"{ad_line}\n下一段正文。")
+
+        assert result.splitlines() == ["下一段正文。"], f"failed for {ad_line!r}"
+
+
 def test_strips_domain_with_separator_characters_between_letters():
     # 결합 문자가 아니라 평범한 구분 문자(슬래시, 가운뎃점 등)로 글자를 벌려놓는 방식.
     for obfuscated in ("t/w/k/a/n.com", "t·w·k·a·n.com", "t-w-k-a-n.com"):
