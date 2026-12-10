@@ -28,8 +28,8 @@ import {
   addCustomModel,
   deleteCustomModel,
   saveProvider,
-  saveOpenaiKey,
-  deleteOpenaiKey,
+  saveSingleKey,
+  deleteSingleKey,
   addApiKey,
   addApiKeys,
   deleteApiKey,
@@ -73,6 +73,7 @@ function App() {
   const [apiSettings, setApiSettings] = useState<ApiSettingsResponse>({
     provider: 'gemini',
     openaiKey: null,
+    claudeKey: null,
     model: '',
     thinkingBudget: null,
     modelOrder: [],
@@ -509,14 +510,16 @@ function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         provider={apiSettings.provider ?? 'gemini'}
-        openaiKey={apiSettings.openaiKey ?? null}
+        singleKey={(apiSettings.provider === 'claude' ? apiSettings.claudeKey : apiSettings.openaiKey) ?? null}
         onProviderChange={async (provider) => {
           const saved = await saveProvider(provider)
           setApiSettings((prev) => ({ ...prev, provider: saved.provider, model: saved.model }))
         }}
-        onOpenaiKeyChange={async (key) => {
-          const saved = await (key ? saveOpenaiKey(key) : deleteOpenaiKey())
-          setApiSettings((prev) => ({ ...prev, openaiKey: saved.openaiKey }))
+        onSingleKeyChange={async (key) => {
+          if (apiSettings.provider === 'gemini') return
+          const provider = apiSettings.provider
+          const saved = await (key ? saveSingleKey(provider, key) : deleteSingleKey(provider))
+          setApiSettings((prev) => ({ ...prev, openaiKey: saved.openaiKey, claudeKey: saved.claudeKey }))
         }}
         model={apiSettings.model ?? ''}
         apiKeys={apiSettings.apiKeys}

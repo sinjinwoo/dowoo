@@ -36,12 +36,28 @@ public class ApiKeySetting {
     @Column(name = "custom_models")
     private String customModels;
 
-    // "gemini"(아래 api_keys 로테이션) 또는 "openai"(openaiKey 하나).
+    // "gemini"(아래 api_keys 로테이션), "openai"(openaiKey 하나) 또는 "claude"(claudeKey 하나).
     @Column(nullable = false)
     private String provider = "gemini";
 
     @Column(name = "openai_key", columnDefinition = "text")
     private String openaiKey;
+
+    @Column(name = "claude_key", columnDefinition = "text")
+    private String claudeKey;
+
+    /** 키 하나만 쓰는 프로바이더(openai/claude)의 암호화된 키. */
+    public String singleKey(String provider) {
+        return "claude".equals(provider) ? claudeKey : openaiKey;
+    }
+
+    public void setSingleKey(String provider, String encryptedKey) {
+        if ("claude".equals(provider)) {
+            claudeKey = encryptedKey;
+        } else {
+            openaiKey = encryptedKey;
+        }
+    }
 
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;

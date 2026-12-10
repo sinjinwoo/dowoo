@@ -7,7 +7,7 @@ from typing import AsyncIterator, Optional
 
 from google import genai
 
-from app.translate import openai_client
+from app.translate import claude_client, openai_client
 
 # uvicorn이 이미 핸들러를 붙여둔 로거를 그대로 써서 별도 로깅 설정 없이 docker logs에 INFO가 찍히게 한다.
 logger = logging.getLogger("uvicorn.error")
@@ -143,11 +143,12 @@ def _judged_text(lines: list[str]) -> str:
 
 def _to_error_payload(exc: Exception) -> dict:
     status = _get_status(exc)
-    if isinstance(exc, openai_client.OpenAIError):
-        # OpenAI는 400이 키 오류가 아니라 요청 오류(지원 안 하는 파라미터 등)이고 429도 결제 미설정일 수 있어
+    if isinstance(exc, (openai_client.OpenAIError, claude_client.ClaudeError)):
+        # OpenAI/Claude는 400이 키 오류가 아니라 요청 오류(지원 안 하는 파라미터 등)이고 429도 결제 미설정일 수 있어
         # 원문 메시지를 그대로 보여준다.
         code = {401: "INVALID_API_KEY", 403: "INVALID_API_KEY", 429: "QUOTA_EXCEEDED"}.get(status, "UPSTREAM_ERROR")
-        return {"code": code, "message": f"OpenAI 오류({status}): {exc}"}
+        name = "OpenAI" if isinstance(exc, openai_client.OpenAIError) else "Claude"
+        return {"code": code, "message": f"{name} 오류({status}): {exc}"}
     if status == 400:
         return {"code": "INVALID_API_KEY", "message": "API 키가 올바르지 않습니다."}
     if status in (401, 403):
@@ -200,14 +201,14 @@ async def _try_one_key(
     연달아 요청하면 RPM 한도에 걸릴 수 있기 때문이다. 다른 키로 넘어갈 때는 별도 쿼터
     버킷이라 보고 대기 없이 바로 요청한다.
     첫 텍스트가 FIRST_TEXT_TIMEOUT_SECONDS 안에 안 오면 멈춘 요청으로 보고 다음 키로 넘긴다."""
-    client = None if provider == "openai" else genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key) if provider == "gemini" else None
     generation_config: dict = {}
     thinking_level = _thinking_level_for(model, thinking_budget)
     if thinking_level is not None:
         generation_config["thinking_level"] = thinking_level
     # Gemini medium/high thinking은 첫 줄 전에 생각만 몇 분 걸릴 수 있어(docs/troubleshooting/18) 시간 제한을 두지 않는다.
-    # OpenAI는 넘길 키가 하나뿐이라 제한하지 않는다 - Core API 유휴 타임아웃(5분)이 그대로 적용된다.
-    limit_first_text = provider != "openai" and thinking_level in (None, "minimal", "low")
+    # OpenAI/Claude는 넘길 키가 하나뿐이라 제한하지 않는다 - Core API 유휴 타임아웃(5분)이 그대로 적용된다.
+    limit_first_text = provider == "gemini" and thinking_level in (None, "minimal", "low")
     first_text_timeout = FIRST_TEXT_TIMEOUT_SECONDS if limit_first_text else None
 
     for attempt in range(UNTRANSLATED_MAX_ATTEMPTS):
@@ -223,6 +224,8 @@ async def _try_one_key(
         try:
             if provider == "openai":
                 deltas = openai_client.stream_text(model, api_key, resolved_prompt, chunk_text)
+            elif provider == "claude":
+                deltas = claude_client.stream_text(model, api_key, resolved_prompt, chunk_text)
             else:
                 deltas = _gemini_text_stream(client, model, resolved_prompt, chunk_text, generation_config)
             async with first_text_deadline:

@@ -30,7 +30,7 @@ public class ApiKeySettingsService {
 
     private static final Pattern ASCII_PRINTABLE = Pattern.compile("^[\\x21-\\x7E]+$");
     private static final Pattern MODEL_ID = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}");
-    private static final Set<String> PROVIDERS = Set.of("gemini", "openai");
+    private static final Set<String> PROVIDERS = Set.of("gemini", "openai", "claude");
 
     private final ApiKeySettingRepository apiKeySettingRepository;
     private final ApiKeyRepository apiKeyRepository;
@@ -53,7 +53,13 @@ public class ApiKeySettingsService {
                 customModels(setting),
                 items,
                 setting != null ? setting.getProvider() : "gemini",
-                setting != null && setting.getOpenaiKey() != null ? mask(apiKeyCipher.decrypt(setting.getOpenaiKey())) : null);
+                maskedSingleKey(setting, "openai"),
+                maskedSingleKey(setting, "claude"));
+    }
+
+    private String maskedSingleKey(ApiKeySetting setting, String provider) {
+        String encrypted = setting != null ? setting.singleKey(provider) : null;
+        return encrypted != null ? mask(apiKeyCipher.decrypt(encrypted)) : null;
     }
 
     @Transactional
@@ -151,23 +157,23 @@ public class ApiKeySettingsService {
     }
 
     @Transactional
-    public ApiSettingsResponse saveOpenaiKey(String rawKey) {
+    public ApiSettingsResponse saveSingleKey(String provider, String rawKey) {
         if (!ASCII_PRINTABLE.matcher(rawKey).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_API_KEY_FORMAT",
                     "API 키에 사용할 수 없는 문자가 포함되어 있습니다.");
         }
         UUID userId = currentUserProvider.currentUserId();
         ApiKeySetting setting = findOrCreateSetting(userId, lockSettingsOwner(userId));
-        setting.setOpenaiKey(apiKeyCipher.encrypt(rawKey));
+        setting.setSingleKey(provider, apiKeyCipher.encrypt(rawKey));
         setting.setUpdatedAt(OffsetDateTime.now());
         apiKeySettingRepository.save(setting);
         return get();
     }
 
     @Transactional
-    public ApiSettingsResponse deleteOpenaiKey() {
+    public ApiSettingsResponse deleteSingleKey(String provider) {
         apiKeySettingRepository.findByUserId(currentUserProvider.currentUserId()).ifPresent(setting -> {
-            setting.setOpenaiKey(null);
+            setting.setSingleKey(provider, null);
             setting.setUpdatedAt(OffsetDateTime.now());
             apiKeySettingRepository.save(setting);
         });

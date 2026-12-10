@@ -10,10 +10,10 @@ export interface SettingsDrawerProps {
   isOpen: boolean
   onClose: () => void
   provider: Provider
-  openaiKey: string | null
+  singleKey: string | null
   onProviderChange: (provider: Provider) => Promise<void>
   // 빈 문자열이면 저장된 키를 삭제한다.
-  onOpenaiKeyChange: (key: string) => Promise<void>
+  onSingleKeyChange: (key: string) => Promise<void>
   model: string
   apiKeys: MaskedApiKey[]
   modelOrder: string[]
@@ -36,9 +36,9 @@ export default function SettingsDrawer({
   isOpen,
   onClose,
   provider,
-  openaiKey,
+  singleKey,
   onProviderChange,
-  onOpenaiKeyChange,
+  onSingleKeyChange,
   model,
   apiKeys,
   modelOrder,
@@ -70,9 +70,9 @@ export default function SettingsDrawer({
             content: (
               <ApiSettingsPanel
                 provider={provider}
-                openaiKey={openaiKey}
+                singleKey={singleKey}
                 onProviderChange={onProviderChange}
-                onOpenaiKeyChange={onOpenaiKeyChange}
+                onSingleKeyChange={onSingleKeyChange}
                 model={model}
                 apiKeys={apiKeys}
                 modelOrder={modelOrder}

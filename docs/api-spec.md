@@ -529,7 +529,8 @@
       { "id": "k_2", "masked": "AIza********a10x", "order": 1 }
     ],
     "provider": "gemini",
-    "openaiKey": null
+    "openaiKey": null,
+    "claudeKey": null
   },
   "message": "조회 성공",
   "error": null
@@ -601,18 +602,19 @@
 
 ### 4.8 `PUT /api/v1/settings/api/provider/{provider}`
 
-번역 프로바이더를 `gemini` 또는 `openai`로 바꾼다. 프로바이더가 실제로 바뀌면 이전 프로바이더의 모델 ID가 남지 않도록 `model`을 `null`(자동/기본 모델)로 되돌린다. 그 외 값이면 `INVALID_PROVIDER`(400). 4.1과 같은 응답을 반환한다.
+번역 프로바이더를 `gemini`, `openai` 또는 `claude`로 바꾼다. 프로바이더가 실제로 바뀌면 이전 프로바이더의 모델 ID가 남지 않도록 `model`을 `null`(자동/기본 모델)로 되돌린다. 그 외 값이면 `INVALID_PROVIDER`(400). 4.1과 같은 응답을 반환한다.
 
 - `gemini`: `api_keys`의 키를 로테이션하며, `model`이 비어 있으면 `modelOrder` 순서대로 시도한다.
 - `openai`: 아래 4.9의 키 하나만 쓰고, `model`이 비어 있으면 `gpt-6-luna`를 쓴다.
+- `claude`: 아래 4.9의 키 하나만 쓰고, `model`이 비어 있으면 `claude-sonnet-5-5`를 쓴다.
 
-### 4.9 `PUT /api/v1/settings/api/openai-key`
+### 4.9 `PUT /api/v1/settings/api/{openai|claude}-key`
 
-Body `{ "apiKey": "sk-..." }`로 OpenAI 키를 저장(교체)한다. Gemini 키와 같은 방식으로 암호화해 `api_key_settings.openai_key`에 저장하며, 응답의 `openaiKey`에는 마스킹된 값만 내려준다. 형식 오류는 `INVALID_API_KEY_FORMAT`(400).
+Body `{ "apiKey": "sk-..." }`로 OpenAI(`/openai-key`) 또는 Claude(`/claude-key`) 키를 저장(교체)한다. Gemini 키와 같은 방식으로 암호화해 `api_key_settings.openai_key`/`claude_key`에 저장하며, 응답의 `openaiKey`/`claudeKey`에는 마스킹된 값만 내려준다. 형식 오류는 `INVALID_API_KEY_FORMAT`(400).
 
-### 4.10 `DELETE /api/v1/settings/api/openai-key`
+### 4.10 `DELETE /api/v1/settings/api/{openai|claude}-key`
 
-저장된 OpenAI 키를 삭제한다. 4.1과 같은 응답을 반환한다.
+저장된 OpenAI/Claude 키를 삭제한다. 4.1과 같은 응답을 반환한다.
 
 ---
 
@@ -845,7 +847,7 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI 키를 저장(교체)한다. Gemini 키�
 
 | 필드명 | 타입 | 설명 | 필수 |
 | --- | --- | --- | --- |
-| provider | String | `gemini`(기본) 또는 `openai`. `openai`면 Responses API를 `reasoning.effort=none`으로 호출한다 | ❌ |
+| provider | String | `gemini`(기본), `openai` 또는 `claude`. `openai`면 Responses API를 `reasoning.effort=none`으로, `claude`면 Messages API를 thinking 없이(Sonnet 5.5는 `between_tools`, 안전 거절 시 서버 측 폴백 `fallbacks: "default"`) 호출한다 | ❌ |
 | apiKeys | String[] | 복호화된 API 키 목록, 배열 순서 = 로테이션 순서 | ✅ |
 | model | String | | ✅ |
 | thinkingBudget | Integer | | ❌ |

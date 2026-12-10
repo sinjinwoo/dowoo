@@ -67,8 +67,10 @@ public class TranslateService {
     // 알 수 있는데, 모델이 첫 줄을 내기 전(수십 초~수 분)에는 보낼 게 없어 끊김을 못 알아채고
     // Gemini 호출이 계속 돌았다. 주기적으로 SSE 주석을 보내 몇 초 안에 끊김을 감지하고 즉시 중단한다.
     private static final long HEARTBEAT_SECONDS = 2;
-    // OpenAI에서 모델을 고르지 않았을 때 쓰는 모델 - OpenAI 라인업 중 가장 싸고 빠르다.
-    private static final String DEFAULT_OPENAI_MODEL = "gpt-6-luna";
+    // 키 하나만 쓰는 프로바이더에서 모델을 고르지 않았을 때 쓰는 모델.
+    // OpenAI는 가장 싸고 빠른 Luna, Claude는 사용자가 고른 Sonnet 5.5.
+    private static final Map<String, String> DEFAULT_SINGLE_KEY_MODELS =
+            Map.of("openai", "gpt-6-luna", "claude", "claude-sonnet-5-5");
 
     private final ChapterRepository chapterRepository;
     private final NovelRepository novelRepository;
@@ -131,13 +133,16 @@ public class TranslateService {
         String provider = setting != null ? setting.getProvider() : "gemini";
         List<String> decryptedKeys;
         List<String> models;
-        if ("openai".equals(provider)) {
-            if (setting.getOpenaiKey() == null) {
+        if (DEFAULT_SINGLE_KEY_MODELS.containsKey(provider)) {
+            String encryptedKey = setting.singleKey(provider);
+            if (encryptedKey == null) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "NO_API_KEY",
-                        "번역에 사용할 OpenAI API 키가 없습니다. 설정 화면에서 API 키를 입력해주세요.");
+                        "번역에 사용할 " + ("claude".equals(provider) ? "Claude" : "OpenAI")
+                                + " API 키가 없습니다. 설정 화면에서 API 키를 입력해주세요.");
             }
-            decryptedKeys = List.of(apiKeyCipher.decrypt(setting.getOpenaiKey()));
-            models = List.of(StringUtils.hasText(setting.getModel()) ? setting.getModel() : DEFAULT_OPENAI_MODEL);
+            decryptedKeys = List.of(apiKeyCipher.decrypt(encryptedKey));
+            models = List.of(StringUtils.hasText(setting.getModel())
+                    ? setting.getModel() : DEFAULT_SINGLE_KEY_MODELS.get(provider));
         } else {
             List<ApiKey> apiKeys = apiKeyRepository.findByUserIdOrderByKeyOrderAsc(userId);
             if (apiKeys.isEmpty()) {

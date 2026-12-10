@@ -54,14 +54,16 @@ public class ApiKeySettingsController {
         return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.changeProvider(provider), "저장되었습니다."));
     }
 
-    @PutMapping("/openai-key")
-    public ResponseEntity<ApiResponse<ApiSettingsResponse>> saveOpenaiKey(@Valid @RequestBody ApiKeyAppendRequest request) {
-        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.saveOpenaiKey(request.apiKey()), "저장되었습니다."));
+    // 키 하나만 쓰는 프로바이더: /openai-key, /claude-key
+    @PutMapping("/{provider:openai|claude}-key")
+    public ResponseEntity<ApiResponse<ApiSettingsResponse>> saveSingleKey(
+            @PathVariable String provider, @Valid @RequestBody ApiKeyAppendRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.saveSingleKey(provider, request.apiKey()), "저장되었습니다."));
     }
 
-    @DeleteMapping("/openai-key")
-    public ResponseEntity<ApiResponse<ApiSettingsResponse>> deleteOpenaiKey() {
-        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.deleteOpenaiKey(), "삭제되었습니다."));
+    @DeleteMapping("/{provider:openai|claude}-key")
+    public ResponseEntity<ApiResponse<ApiSettingsResponse>> deleteSingleKey(@PathVariable String provider) {
+        return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.deleteSingleKey(provider), "삭제되었습니다."));
     }
 
     @PostMapping("/keys")

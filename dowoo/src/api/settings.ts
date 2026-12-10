@@ -7,11 +7,14 @@ export interface MaskedApiKey {
   order: number
 }
 
-export type Provider = 'gemini' | 'openai'
+export type Provider = 'gemini' | 'openai' | 'claude'
+// 키 하나만 쓰는 프로바이더
+export type SingleKeyProvider = Exclude<Provider, 'gemini'>
 
 export interface ApiSettingsResponse {
   provider: Provider
   openaiKey: string | null
+  claudeKey: string | null
   model: string | null
   thinkingBudget: number | null
   modelOrder: string[]
@@ -36,10 +39,11 @@ export const deleteCustomModel = (model: string) =>
 export const saveProvider = (provider: Provider) =>
   apiPut<ApiSettingsResponse>(`/api/v1/settings/api/provider/${provider}`, {})
 
-export const saveOpenaiKey = (apiKey: string) =>
-  apiPut<ApiSettingsResponse>('/api/v1/settings/api/openai-key', { apiKey })
+export const saveSingleKey = (provider: SingleKeyProvider, apiKey: string) =>
+  apiPut<ApiSettingsResponse>(`/api/v1/settings/api/${provider}-key`, { apiKey })
 
-export const deleteOpenaiKey = () => apiDelete<ApiSettingsResponse>('/api/v1/settings/api/openai-key')
+export const deleteSingleKey = (provider: SingleKeyProvider) =>
+  apiDelete<ApiSettingsResponse>(`/api/v1/settings/api/${provider}-key`)
 
 export const addApiKey = (apiKey: string) =>
   apiPost<ApiSettingsResponse>('/api/v1/settings/api/keys', { apiKey })

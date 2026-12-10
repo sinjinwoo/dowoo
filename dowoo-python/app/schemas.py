@@ -8,7 +8,7 @@ class CrawlRequest(BaseModel):
 
 
 class TranslateRequest(BaseModel):
-    provider: Literal["gemini", "openai"] = "gemini"
+    provider: Literal["gemini", "openai", "claude"] = "gemini"
     apiKeys: List[str]
     models: List[str]
     thinkingBudget: Optional[int] = None

@@ -10,7 +10,8 @@ public record ApiSettingsResponse(
         List<String> customModels,
         List<ApiKeyItem> apiKeys,
         String provider,
-        String openaiKey
+        String openaiKey,
+        String claudeKey
 ) {
     public record ApiKeyItem(UUID id, String masked, Integer order) {
     }

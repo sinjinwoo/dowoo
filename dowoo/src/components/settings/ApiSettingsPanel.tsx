@@ -6,10 +6,10 @@ import ModelOrderList from './ModelOrderList'
 
 export interface ApiSettingsPanelProps {
   provider: Provider
-  openaiKey: string | null
+  singleKey: string | null
   onProviderChange: (provider: Provider) => Promise<void>
   // 빈 문자열이면 저장된 키를 삭제한다.
-  onOpenaiKeyChange: (key: string) => Promise<void>
+  onSingleKeyChange: (key: string) => Promise<void>
   model: string
   apiKeys: MaskedApiKey[]
   modelOrder: string[]
@@ -48,10 +48,15 @@ const modelOptions: BadgeSelectOption[] = [
 const providerOptions: BadgeSelectOption<Provider>[] = [
   { value: 'gemini', label: 'Google Gemini' },
   { value: 'openai', label: 'OpenAI GPT' },
+  { value: 'claude', label: 'Anthropic Claude' },
 ]
 
 // OpenAI는 무료 티어가 없다. ''(기본)이면 서버가 gpt-6-luna를 쓴다(TranslateService.DEFAULT_OPENAI_MODEL).
 // openai_client.py가 reasoning.effort=none을 고정으로 보내서, none을 거부(400)하는 gpt-6.2 계열은 넣지 않는다.
+// Claude는 ''(기본)이면 서버가 claude-sonnet-5-5를 쓴다(TranslateService.DEFAULT_SINGLE_KEY_MODELS).
+// Haiku 5.5는 2026-12-10 실측에서 번역 대신 원문을 간체로 바꿔 돌려줘서, Opus는 생각을 끌 수 없어 비싸고 느려서 뺐다.
+const claudeModelOptions: BadgeSelectOption[] = [{ value: '', label: '기본 (Claude Sonnet 5.5)' }]
+
 const openaiModelOptions: BadgeSelectOption[] = [
   { value: '', label: '기본 (GPT-6 Luna, 가장 저렴)' },
   { value: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', badge: { text: '유료', tone: 'paid' } },
@@ -60,9 +65,9 @@ const openaiModelOptions: BadgeSelectOption[] = [
 
 export default function ApiSettingsPanel({
   provider,
-  openaiKey,
+  singleKey,
   onProviderChange,
-  onOpenaiKeyChange,
+  onSingleKeyChange,
   model,
   apiKeys,
   modelOrder,
@@ -78,11 +83,12 @@ export default function ApiSettingsPanel({
   const [newKeyInput, setNewKeyInput] = useState('')
   const [bulkKeyInput, setBulkKeyInput] = useState('')
   const [newModelInput, setNewModelInput] = useState('')
-  const [openaiKeyInput, setOpenaiKeyInput] = useState('')
+  const [singleKeyInput, setSingleKeyInput] = useState('')
   const [savingModel, setSavingModel] = useState(false)
   const [modelError, setModelError] = useState('')
 
-  const baseOptions = provider === 'openai' ? openaiModelOptions : modelOptions
+  const baseOptions =
+    provider === 'openai' ? openaiModelOptions : provider === 'claude' ? claudeModelOptions : modelOptions
   const addedModels = customModels.filter((id) => !baseOptions.some((option) => option.value === id))
   const selectableModels = [...baseOptions, ...addedModels.map((id) => ({ value: id, label: id }))]
   if (model && !selectableModels.some((option) => option.value === model)) {
@@ -135,12 +141,12 @@ export default function ApiSettingsPanel({
     setBulkKeyInput('')
   }
 
-  const handleSaveOpenaiKey = () => {
-    const key = openaiKeyInput.trim()
+  const handleSaveSingleKey = () => {
+    const key = singleKeyInput.trim()
     if (!key) return
     void saveModelChange(async () => {
-      await onOpenaiKeyChange(key)
-      setOpenaiKeyInput('')
+      await onSingleKeyChange(key)
+      setSingleKeyInput('')
     })
   }
 
@@ -156,19 +162,19 @@ export default function ApiSettingsPanel({
         }}
       />
 
-      {provider === 'openai' ? (
+      {provider !== 'gemini' ? (
         <div>
-          <label htmlFor="openai-key" className="mb-1 block text-sm text-gray-700 dark:text-gray-300">
-            OpenAI API 키 (유료라 키 하나만 사용)
+          <label htmlFor="single-key" className="mb-1 block text-sm text-gray-700 dark:text-gray-300">
+            {provider === 'claude' ? 'Claude' : 'OpenAI'} API 키 (유료라 키 하나만 사용)
           </label>
-          {openaiKey && (
+          {singleKey && (
             <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-gray-300 px-3 py-2 font-mono text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100">
-              <span className="min-w-0 flex-1 truncate">{openaiKey}</span>
+              <span className="min-w-0 flex-1 truncate">{singleKey}</span>
               <button
                 type="button"
                 disabled={savingModel}
-                onClick={() => void saveModelChange(() => onOpenaiKeyChange(''))}
-                aria-label="OpenAI 키 삭제"
+                onClick={() => void saveModelChange(() => onSingleKeyChange(''))}
+                aria-label="API 키 삭제"
                 className="shrink-0 text-gray-400 hover:text-red-500 disabled:opacity-50 dark:text-gray-500 dark:hover:text-red-400"
               >
                 삭제
@@ -177,18 +183,18 @@ export default function ApiSettingsPanel({
           )}
           <div className="flex gap-2">
             <input
-              id="openai-key"
+              id="single-key"
               type="text"
-              value={openaiKeyInput}
+              value={singleKeyInput}
               disabled={savingModel}
-              onChange={(e) => setOpenaiKeyInput(e.target.value)}
+              onChange={(e) => setSingleKeyInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSaveOpenaiKey()
+                if (e.key === 'Enter') handleSaveSingleKey()
               }}
-              placeholder={openaiKey ? '새 키로 교체' : 'sk-...'}
+              placeholder={singleKey ? '새 키로 교체' : provider === 'claude' ? 'sk-ant-...' : 'sk-...'}
               className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 font-mono text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
             />
-            <Button onClick={handleSaveOpenaiKey} disabled={savingModel || !openaiKeyInput.trim()}>
+            <Button onClick={handleSaveSingleKey} disabled={savingModel || !singleKeyInput.trim()}>
               저장
             </Button>
           </div>
@@ -283,7 +289,7 @@ export default function ApiSettingsPanel({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleAddModel()
             }}
-            placeholder={provider === 'openai' ? 'gpt-...' : 'gemini-...'}
+            placeholder={provider === 'openai' ? 'gpt-...' : provider === 'claude' ? 'claude-...' : 'gemini-...'}
             className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 font-mono text-xs text-gray-900 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
           />
           <Button onClick={handleAddModel} disabled={savingModel || !newModelInput.trim()}>추가</Button>
