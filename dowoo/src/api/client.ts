@@ -41,20 +41,32 @@ export function notifyUnauthorized() {
   onUnauthorized?.()
 }
 
-export async function refreshAccessToken(): Promise<string | null> {
-  try {
-    const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE },
-    })
-    const body = (await response.json().catch(() => null)) as ApiEnvelope<{ accessToken: string }> | null
-    if (!response.ok || !body?.data) return null
-    accessToken = body.data.accessToken
-    return accessToken
-  } catch {
-    return null
+let refreshInFlight: Promise<string | null> | null = null
+
+// 리프레시 토큰은 1회용(회전)이라 동시에 두 번 보내면 뒤의 것이 실패해 로그아웃된다 -
+// 진행 중인 요청 하나를 모든 호출자가 공유한다.
+export function refreshAccessToken(): Promise<string | null> {
+  refreshInFlight ??= doRefresh().finally(() => {
+    refreshInFlight = null
+  })
+  return refreshInFlight
+}
+
+// null = 세션이 진짜 끝남(401) → 호출자가 로그아웃 처리. 네트워크 오류·5xx는 세션이 살아 있을 수
+// 있으므로 throw해서 일반 요청 실패로만 보이게 한다.
+async function doRefresh(): Promise<string | null> {
+  const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE },
+  })
+  if (response.status === 401) return null
+  const body = (await response.json().catch(() => null)) as ApiEnvelope<{ accessToken: string }> | null
+  if (!response.ok || !body?.data) {
+    throw new ApiRequestError('REFRESH_FAILED', '잠시 후 다시 시도해주세요.')
   }
+  accessToken = body.data.accessToken
+  return accessToken
 }
 
 async function rawRequest(path: string, init?: RequestInit): Promise<Response> {
