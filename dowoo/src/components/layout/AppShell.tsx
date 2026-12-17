@@ -8,7 +8,7 @@ export interface AppShellProps {
   onContentClick?: () => void
 }
 
-const INTERACTIVE_SELECTOR = 'button, a, input, textarea, select, [role="button"]'
+const INTERACTIVE_SELECTOR = 'button, a, input, textarea, select, nav, [role="button"]'
 
 export default function AppShell({ topBar, children, mainStyle, topBarHidden, onContentClick }: AppShellProps) {
   const handleClick = (e: MouseEvent<HTMLElement>) => {

@@ -490,6 +490,13 @@ function App() {
             onNextChapter={() => void handleNavigateChapter('next')}
             fontColor={theme.fontColor}
           />
+
+          {/* 페이지를 누르면 상단바와 함께 나타나는 하단 이동 바 - 챕터 끝까지 내리지 않아도 넘길 수 있다. */}
+          <ChapterNavBar
+            onPrevChapter={() => void handleNavigateChapter('prev')}
+            onNextChapter={() => void handleNavigateChapter('next')}
+            hidden={topBarHidden}
+          />
         </>
       ) : activeNovelDetail ? (
         <p className="py-20 text-center text-gray-400">챕터를 불러오는 중...</p>
