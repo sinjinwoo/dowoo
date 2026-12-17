@@ -22,6 +22,12 @@ ENCODING_CANDIDATES = ("utf-8", "gb18030", "gbk")
 # 한 번 거치게 한다. 세션(쿠키 유지) 상태로 그 리다이렉트를 그대로 한 번 더 따라가면 통과된다.
 CHALLENGE_TOKEN_RE = re.compile(r'token\s*=\s*"([^"]+)"')
 
+# ixdzs8.com의 또 다른 챌린지(응답 헤더 x-challenge: cn-js): 스크립트가 숫자 두 개를 36진수로 바꿔
+# "_"로 이은 값을 쿠키에 심고 새로고침한다. 값이 바뀌어도 따라가도록 상수로 박지 않고 매번 읽어 계산한다.
+CHALLENGE_COOKIE_RE = re.compile(
+    r'\((\d+)\)\.toString\(36\)\+"_"\+\((\d+)\)\.toString\(36\);document\.cookie="(\w+)="'
+)
+
 
 def _decode_html(response) -> str:
     for encoding in ENCODING_CANDIDATES:
@@ -37,6 +43,21 @@ def _extract_challenge_token(html: str) -> Optional[str]:
         return None
     match = CHALLENGE_TOKEN_RE.search(html)
     return match.group(1) if match else None
+
+
+def _base36(n: int) -> str:
+    digits = ""
+    while n:
+        n, r = divmod(n, 36)
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"[r] + digits
+    return digits or "0"
+
+
+def _extract_challenge_cookie(html: str) -> Optional[tuple[str, str]]:
+    match = CHALLENGE_COOKIE_RE.search(html)
+    if match is None:
+        return None
+    return match.group(3), f"{_base36(int(match.group(1)))}_{_base36(int(match.group(2)))}"
 
 
 def _build_challenge_url(original_url: str, token: str) -> str:
@@ -74,6 +95,12 @@ async def fetch_impersonated(url: str, max_retries: int = 5, verify: bool = True
 
         if response.status_code == 200:
             html = _decode_html(response)
+            cookie = _extract_challenge_cookie(html)
+            if cookie is not None:
+                session.cookies.set(*cookie, domain=urlsplit(response.url).hostname)
+                last_status = "쿠키 챌린지를 통과하지 못함"
+                continue
+
             token = _extract_challenge_token(html)
             if token is None:
                 return html
