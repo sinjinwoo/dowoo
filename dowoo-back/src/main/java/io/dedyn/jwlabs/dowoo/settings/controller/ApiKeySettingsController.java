@@ -5,9 +5,9 @@ import io.dedyn.jwlabs.dowoo.settings.dto.ApiKeyAppendRequest;
 import io.dedyn.jwlabs.dowoo.settings.dto.ApiKeyBulkAppendRequest;
 import io.dedyn.jwlabs.dowoo.settings.dto.ApiSettingsResponse;
 import io.dedyn.jwlabs.dowoo.settings.dto.ApiSettingsUpdateRequest;
-import io.dedyn.jwlabs.dowoo.settings.dto.ClaudeModel;
+import io.dedyn.jwlabs.dowoo.settings.dto.ProviderModel;
 import io.dedyn.jwlabs.dowoo.settings.service.ApiKeySettingsService;
-import io.dedyn.jwlabs.dowoo.settings.service.ClaudeModelService;
+import io.dedyn.jwlabs.dowoo.settings.service.ProviderModelService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,7 +30,7 @@ import java.util.UUID;
 public class ApiKeySettingsController {
 
     private final ApiKeySettingsService apiKeySettingsService;
-    private final ClaudeModelService claudeModelService;
+    private final ProviderModelService providerModelService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<ApiSettingsResponse>> get() {
@@ -43,9 +43,9 @@ public class ApiKeySettingsController {
         return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.replace(request), "저장되었습니다."));
     }
 
-    @GetMapping("/claude-models")
-    public ResponseEntity<ApiResponse<List<ClaudeModel>>> claudeModels() {
-        return ResponseEntity.ok(ApiResponse.success(200, claudeModelService.list(), "조회 성공"));
+    @GetMapping("/provider/{provider:gemini|openai|claude}/models")
+    public ResponseEntity<ApiResponse<List<ProviderModel>>> providerModels(@PathVariable String provider) {
+        return ResponseEntity.ok(ApiResponse.success(200, providerModelService.list(provider), "조회 성공"));
     }
 
     @PutMapping("/models/{modelId}")

@@ -181,26 +181,26 @@ class ApiKeySettingsServiceTest {
     }
 
     @Test
-    void replace_modelOrderMissingAModel_throwsAndDoesNotSave() {
-        List<String> brokenOrder = new ArrayList<>(DefaultModelOrder.MODELS.subList(0, DefaultModelOrder.MODELS.size() - 1));
-        ApiSettingsUpdateRequest request = new ApiSettingsUpdateRequest(null, null, null, brokenOrder);
-
-        ApiException ex = assertThrows(ApiException.class, () -> service.replace(request));
-
-        assertEquals("INVALID_MODEL_ORDER", ex.getErrorCode());
+    void replace_modelOrderWithDuplicateOrMalformedId_throwsAndDoesNotSave() {
+        for (List<String> broken : List.of(List.of("gemini-a", "gemini-a"), List.of("gemini-a,gemini-b"))) {
+            ApiException ex = assertThrows(ApiException.class,
+                    () -> service.replace(new ApiSettingsUpdateRequest(null, null, null, broken)));
+            assertEquals("INVALID_MODEL_ORDER", ex.getErrorCode());
+        }
         verify(apiKeySettingRepository, never()).save(any());
     }
 
     @Test
-    void replace_modelOrderWithUnknownModel_throwsAndDoesNotSave() {
-        List<String> brokenOrder = new ArrayList<>(DefaultModelOrder.MODELS);
-        brokenOrder.set(0, "gemini-not-a-real-model");
-        ApiSettingsUpdateRequest request = new ApiSettingsUpdateRequest(null, null, null, brokenOrder);
+    void replace_modelOrder_canAddAndRemoveModels_andEmptyListResetsToDefault() {
+        ApiKeySetting setting = new ApiKeySetting();
+        when(apiKeySettingRepository.findByUserId(USER_ID)).thenReturn(Optional.of(setting));
 
-        ApiException ex = assertThrows(ApiException.class, () -> service.replace(request));
+        List<String> custom = List.of("gemini-brand-new", DefaultModelOrder.MODELS.get(0));
+        assertEquals(custom, service.replace(new ApiSettingsUpdateRequest(null, null, null, custom)).modelOrder());
 
-        assertEquals("INVALID_MODEL_ORDER", ex.getErrorCode());
-        verify(apiKeySettingRepository, never()).save(any());
+        assertEquals(DefaultModelOrder.MODELS,
+                service.replace(new ApiSettingsUpdateRequest(null, null, null, List.of())).modelOrder());
+        assertNull(setting.getModelOrder());
     }
 
     @Test
@@ -235,20 +235,5 @@ class ApiKeySettingsServiceTest {
         ApiSettingsResponse response = service.replace(new ApiSettingsUpdateRequest(null, "gemini-2.5-flash", null, null));
 
         assertEquals(customOrder, response.modelOrder());
-    }
-
-    @Test
-    void get_savedOrderMissingNewModels_keepsUserOrderAndAppendsNewModels() {
-        // 모델이 추가되기 전에 저장된 커스텀 순서(목록에서 빠진 모델 포함) - 초기화되지 않아야 한다.
-        ApiKeySetting existing = new ApiKeySetting();
-        existing.setModelOrder("gemini-3.1-flash-lite,gemini-removed-model,gemini-3.5-flash-lite");
-        when(apiKeySettingRepository.findByUserId(USER_ID)).thenReturn(Optional.of(existing));
-        when(apiKeyRepository.findByUserIdOrderByKeyOrderAsc(USER_ID)).thenReturn(List.of());
-
-        List<String> order = service.get().modelOrder();
-
-        assertEquals(List.of("gemini-3.1-flash-lite", "gemini-3.5-flash-lite"), order.subList(0, 2));
-        assertEquals(new java.util.HashSet<>(DefaultModelOrder.MODELS), new java.util.HashSet<>(order));
-        assertEquals(DefaultModelOrder.MODELS.size(), order.size());
     }
 }

@@ -72,9 +72,9 @@ public class ApiKeySettingsService {
                 }
             }
         }
-        if (request.modelOrder() != null && !DefaultModelOrder.isValidPermutation(request.modelOrder())) {
+        if (request.modelOrder() != null && !isValidModelOrder(request.modelOrder())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MODEL_ORDER",
-                    "자동 모델 순서에 알 수 없는 모델이 포함되어 있거나 목록이 올바르지 않습니다.");
+                    "자동 모델 순서에 중복되거나 형식이 잘못된 모델 ID가 있습니다.");
         }
 
         UUID userId = currentUserProvider.currentUserId();
@@ -83,7 +83,9 @@ public class ApiKeySettingsService {
         setting.setModel(request.model());
         setting.setThinkingBudget(request.thinkingBudget());
         if (request.modelOrder() != null) {
-            setting.setModelOrder(DefaultModelOrder.serialize(request.modelOrder()));
+            // 빈 목록은 "기본 순서로 되돌리기" - NULL로 두면 이후 기본 목록이 바뀌어도 따라간다.
+            setting.setModelOrder(request.modelOrder().isEmpty()
+                    ? null : DefaultModelOrder.serialize(request.modelOrder()));
         }
         setting.setUpdatedAt(OffsetDateTime.now());
         apiKeySettingRepository.save(setting);
@@ -178,6 +180,11 @@ public class ApiKeySettingsService {
             apiKeySettingRepository.save(setting);
         });
         return get();
+    }
+
+    private boolean isValidModelOrder(List<String> order) {
+        return order.stream().allMatch(id -> MODEL_ID.matcher(id).matches())
+                && order.stream().distinct().count() == order.size();
     }
 
     private User lockSettingsOwner(UUID userId) {

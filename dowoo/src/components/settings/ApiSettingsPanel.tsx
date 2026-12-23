@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listClaudeModels, type MaskedApiKey, type Provider } from '../../api/settings'
+import { listProviderModels, type MaskedApiKey, type Provider } from '../../api/settings'
 import BadgeSelect, { type BadgeSelectOption } from '../ui/BadgeSelect'
 import Button from '../ui/Button'
 import ModelOrderList from './ModelOrderList'
@@ -30,7 +30,7 @@ export interface ApiSettingsPanelProps {
 // "자동"을 고르면 서버가 modelOrder(아래 드래그 리스트로 커스텀 가능, 기본값은
 // DefaultModelOrder.MODELS)를 순서대로(키 로테이션을 모델마다 전부 소진한 뒤) 시도한다.
 // 특정 모델을 고르면 그 모델만 시도하고 실패하면 끝(Pro 계열은 자동 목록에 없으므로 직접
-// 선택해야 사용된다 - 그래서 아래 드래그 리스트에는 등장하지 않는다).
+// 선택하거나 아래 자동 목록에 직접 추가해야 사용된다).
 const modelOptions: BadgeSelectOption[] = [
   { value: '', label: '자동 (무료 모델 순서대로 시도)' },
   { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', badge: { text: '무료', tone: 'free' } },
@@ -52,9 +52,8 @@ const providerOptions: BadgeSelectOption<Provider>[] = [
 ]
 
 // OpenAI는 무료 티어가 없다. ''(기본)이면 서버가 gpt-6-luna를 쓴다(TranslateService.DEFAULT_OPENAI_MODEL).
-// openai_client.py가 reasoning.effort=none을 고정으로 보내서, none을 거부(400)하는 gpt-6.2 계열은 넣지 않는다.
+// reasoning.effort=none을 거부하는 모델(gpt-6.2 계열 등)은 openai_client.py가 low로 다시 보낸다.
 // Claude는 ''(기본)이면 서버가 claude-sonnet-5-6을 쓴다(TranslateService.DEFAULT_SINGLE_KEY_MODELS).
-// 나머지 Claude 모델은 저장된 키로 Anthropic에서 받아온 목록을 뒤에 붙인다.
 // 참고: Haiku 5.5는 2026-12-10 실측에서 번역 대신 원문을 간체로 바꿔 돌려줬다.
 const claudeModelOptions: BadgeSelectOption[] = [{ value: '', label: '기본 (Claude Sonnet 5.6)' }]
 
@@ -88,35 +87,35 @@ export default function ApiSettingsPanel({
   const [savingModel, setSavingModel] = useState(false)
   const [modelError, setModelError] = useState('')
 
-  const [claudeModels, setClaudeModels] = useState<BadgeSelectOption[]>([])
-  const [claudeModelsError, setClaudeModelsError] = useState('')
+  const [fetched, setFetched] = useState<{ provider: Provider; models: BadgeSelectOption[]; error: string } | null>(null)
 
-  const hasClaudeKey = provider === 'claude' && !!singleKey
+  const hasKey = provider === 'gemini' ? apiKeys.length > 0 : !!singleKey
   useEffect(() => {
-    if (!hasClaudeKey) return
+    if (!hasKey) return
     let cancelled = false
-    listClaudeModels()
+    listProviderModels(provider)
       .then((models) => {
         if (cancelled) return
-        setClaudeModels(models.map(({ id, name }) => ({ value: id, label: name })))
-        setClaudeModelsError('')
+        setFetched({ provider, models: models.map(({ id, name }) => ({ value: id, label: name })), error: '' })
       })
       .catch((error) => {
         if (cancelled) return
-        setClaudeModels([])
-        setClaudeModelsError(error instanceof Error ? error.message : 'Claude 모델 목록을 불러오지 못했습니다.')
+        const message = error instanceof Error ? error.message : '모델 목록을 불러오지 못했습니다.'
+        setFetched({ provider, models: [], error: message })
       })
     return () => {
       cancelled = true
     }
-  }, [hasClaudeKey, singleKey])
+  }, [provider, hasKey, singleKey, apiKeys.length])
 
-  const baseOptions =
-    provider === 'openai'
-      ? openaiModelOptions
-      : provider === 'claude'
-        ? [...claudeModelOptions, ...(hasClaudeKey ? claudeModels : [])]
-        : modelOptions
+  // 고정 목록(무료/유료 배지 포함)을 앞에 두고, 저장된 키로 불러온 나머지 모델을 뒤에 붙인다.
+  const current = hasKey && fetched?.provider === provider ? fetched : null
+  const fixedOptions =
+    provider === 'openai' ? openaiModelOptions : provider === 'claude' ? claudeModelOptions : modelOptions
+  const baseOptions = [
+    ...fixedOptions,
+    ...(current?.models ?? []).filter(({ value }) => !fixedOptions.some((option) => option.value === value)),
+  ]
   const addedModels = customModels.filter((id) => !baseOptions.some((option) => option.value === id))
   const selectableModels = [...baseOptions, ...addedModels.map((id) => ({ value: id, label: id }))]
   if (model && !selectableModels.some((option) => option.value === model)) {
@@ -302,8 +301,8 @@ export default function ApiSettingsPanel({
         disabled={savingModel}
         onChange={(next) => void saveModelChange(() => onModelChange(next))}
       />
-      {hasClaudeKey && claudeModelsError && (
-        <p role="alert" className="text-xs text-red-600 dark:text-red-400">{claudeModelsError}</p>
+      {current?.error && (
+        <p role="alert" className="text-xs text-red-600 dark:text-red-400">{current.error}</p>
       )}
 
       <div>
@@ -326,7 +325,7 @@ export default function ApiSettingsPanel({
           <Button onClick={handleAddModel} disabled={savingModel || !newModelInput.trim()}>추가</Button>
         </div>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          추가한 모델은 직접 선택할 수 있으며 요금은 미확인입니다. 사용 중인 모델을 삭제하면 자동으로 전환됩니다.
+          추가한 모델은 직접 선택할 수 있습니다. 사용 중인 모델을 삭제하면 자동으로 전환됩니다.
         </p>
         {modelError && <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">{modelError}</p>}
         {addedModels.length > 0 && (
@@ -359,7 +358,7 @@ export default function ApiSettingsPanel({
           </span>
           <ModelOrderList
             order={modelOrder}
-            options={modelOptions}
+            options={selectableModels.filter((option) => option.value)}
             disabled={!!model || savingModel}
             onReorder={(order) => void saveModelChange(() => onModelOrderChange(order))}
           />

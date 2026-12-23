@@ -548,12 +548,14 @@
 | apiKeys | String[] | 줄 단위로 입력된 키 목록, 배열 순서 = 로테이션 순서. 생략 시 기존 키 유지 | ❌ |
 | model | String | 예: `gemini-4-hydrogen`, `gemini-4-carbon` | ✅ |
 | thinkingBudget | Integer | | ❌ |
+| modelOrder | String[] | Gemini 자동 모드에서 시도할 모델 목록(순서대로). 생략 시 기존 목록 유지, 빈 배열이면 기본 목록으로 초기화 | ❌ |
 
 **🔥 ERROR**
 
 | 에러 코드 | HTTP 상태 | 발생 조건 |
 | --- | --- | --- |
 | `INVALID_API_KEY_FORMAT` | 400 | 키에 ASCII 출력 가능 문자(`\x21`-`\x7E`) 이외 문자가 포함됨 |
+| `INVALID_MODEL_ORDER` | 400 | `modelOrder`에 중복되거나 형식이 잘못된 모델 ID가 있음 |
 
 ### 4.3 `DELETE /api/v1/settings/api/keys/{keyId}`
 
@@ -616,9 +618,9 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI(`/openai-key`) 또는 Claude(`/claude-ke
 
 저장된 OpenAI/Claude 키를 삭제한다. 4.1과 같은 응답을 반환한다.
 
-### 4.11 `GET /api/v1/settings/api/claude-models`
+### 4.11 `GET /api/v1/settings/api/provider/{gemini|openai|claude}/models`
 
-저장된 Claude 키로 쓸 수 있는 모델 목록을 최신순으로 반환한다(`data`: `[{ "id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6" }]`). AI API의 `POST /internal/claude/models`(Body `{ "apiKey": "..." }`)에 위임한다. 키가 없으면 `NO_API_KEY`(400), Anthropic 호출이 실패하면(잘못된 키 포함) `UPSTREAM_ERROR`(502).
+저장된 키로 쓸 수 있는 텍스트 모델 목록을 반환한다(`data`: `[{ "id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6" }]`). AI API의 `POST /internal/models`(Body `{ "provider": "claude", "apiKeys": ["..."] }`)에 위임하며, 키가 여러 개면 순서대로 시도한다. 키가 없으면 `NO_API_KEY`(400), 조회가 실패하면(잘못된 키 포함) `UPSTREAM_ERROR`(502).
 
 ---
 
@@ -851,7 +853,7 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI(`/openai-key`) 또는 Claude(`/claude-ke
 
 | 필드명 | 타입 | 설명 | 필수 |
 | --- | --- | --- | --- |
-| provider | String | `gemini`(기본), `openai` 또는 `claude`. `openai`면 Responses API를 `reasoning.effort=none`으로, `claude`면 Messages API를 생각을 최소로(Sonnet 5.6은 끌 수 없어 `effort: "low"`, Sonnet 5.5는 `between_tools`, 둘 다 안전 거절 시 서버 측 폴백 `fallbacks: "default"`) 호출한다 | ❌ |
+| provider | String | `gemini`(기본), `openai` 또는 `claude`. `openai`면 Responses API를 `reasoning.effort=none`으로(거부하는 모델은 `low`, 그다음 생략으로 재시도), `claude`면 Messages API를 생각을 최소로(Sonnet 5.6은 끌 수 없어 `effort: "low"`, Sonnet 5.5는 `between_tools`, 둘 다 안전 거절 시 서버 측 폴백 `fallbacks: "default"`) 호출한다 | ❌ |
 | apiKeys | String[] | 복호화된 API 키 목록, 배열 순서 = 로테이션 순서 | ✅ |
 | model | String | | ✅ |
 | thinkingBudget | Integer | | ❌ |
