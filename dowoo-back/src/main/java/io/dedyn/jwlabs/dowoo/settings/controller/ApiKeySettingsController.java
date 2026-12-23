@@ -5,7 +5,9 @@ import io.dedyn.jwlabs.dowoo.settings.dto.ApiKeyAppendRequest;
 import io.dedyn.jwlabs.dowoo.settings.dto.ApiKeyBulkAppendRequest;
 import io.dedyn.jwlabs.dowoo.settings.dto.ApiSettingsResponse;
 import io.dedyn.jwlabs.dowoo.settings.dto.ApiSettingsUpdateRequest;
+import io.dedyn.jwlabs.dowoo.settings.dto.ClaudeModel;
 import io.dedyn.jwlabs.dowoo.settings.service.ApiKeySettingsService;
+import io.dedyn.jwlabs.dowoo.settings.service.ClaudeModelService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -27,6 +30,7 @@ import java.util.UUID;
 public class ApiKeySettingsController {
 
     private final ApiKeySettingsService apiKeySettingsService;
+    private final ClaudeModelService claudeModelService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<ApiSettingsResponse>> get() {
@@ -37,6 +41,11 @@ public class ApiKeySettingsController {
     public ResponseEntity<ApiResponse<ApiSettingsResponse>> replace(
             @Valid @RequestBody ApiSettingsUpdateRequest request) {
         return ResponseEntity.ok(ApiResponse.success(200, apiKeySettingsService.replace(request), "저장되었습니다."));
+    }
+
+    @GetMapping("/claude-models")
+    public ResponseEntity<ApiResponse<List<ClaudeModel>>> claudeModels() {
+        return ResponseEntity.ok(ApiResponse.success(200, claudeModelService.list(), "조회 성공"));
     }
 
     @PutMapping("/models/{modelId}")

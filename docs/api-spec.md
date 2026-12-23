@@ -606,7 +606,7 @@
 
 - `gemini`: `api_keys`의 키를 로테이션하며, `model`이 비어 있으면 `modelOrder` 순서대로 시도한다.
 - `openai`: 아래 4.9의 키 하나만 쓰고, `model`이 비어 있으면 `gpt-6-luna`를 쓴다.
-- `claude`: 아래 4.9의 키 하나만 쓰고, `model`이 비어 있으면 `claude-sonnet-5-5`를 쓴다.
+- `claude`: 아래 4.9의 키 하나만 쓰고, `model`이 비어 있으면 `claude-sonnet-5-6`을 쓴다.
 
 ### 4.9 `PUT /api/v1/settings/api/{openai|claude}-key`
 
@@ -615,6 +615,10 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI(`/openai-key`) 또는 Claude(`/claude-ke
 ### 4.10 `DELETE /api/v1/settings/api/{openai|claude}-key`
 
 저장된 OpenAI/Claude 키를 삭제한다. 4.1과 같은 응답을 반환한다.
+
+### 4.11 `GET /api/v1/settings/api/claude-models`
+
+저장된 Claude 키로 쓸 수 있는 모델 목록을 최신순으로 반환한다(`data`: `[{ "id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6" }]`). AI API의 `POST /internal/claude/models`(Body `{ "apiKey": "..." }`)에 위임한다. 키가 없으면 `NO_API_KEY`(400), Anthropic 호출이 실패하면(잘못된 키 포함) `UPSTREAM_ERROR`(502).
 
 ---
 
@@ -847,7 +851,7 @@ Body `{ "apiKey": "sk-..." }`로 OpenAI(`/openai-key`) 또는 Claude(`/claude-ke
 
 | 필드명 | 타입 | 설명 | 필수 |
 | --- | --- | --- | --- |
-| provider | String | `gemini`(기본), `openai` 또는 `claude`. `openai`면 Responses API를 `reasoning.effort=none`으로, `claude`면 Messages API를 thinking 없이(Sonnet 5.5는 `between_tools`, 안전 거절 시 서버 측 폴백 `fallbacks: "default"`) 호출한다 | ❌ |
+| provider | String | `gemini`(기본), `openai` 또는 `claude`. `openai`면 Responses API를 `reasoning.effort=none`으로, `claude`면 Messages API를 생각을 최소로(Sonnet 5.6은 끌 수 없어 `effort: "low"`, Sonnet 5.5는 `between_tools`, 둘 다 안전 거절 시 서버 측 폴백 `fallbacks: "default"`) 호출한다 | ❌ |
 | apiKeys | String[] | 복호화된 API 키 목록, 배열 순서 = 로테이션 순서 | ✅ |
 | model | String | | ✅ |
 | thinkingBudget | Integer | | ❌ |

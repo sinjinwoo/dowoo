@@ -7,6 +7,10 @@ class CrawlRequest(BaseModel):
     url: str
 
 
+class ClaudeModelsRequest(BaseModel):
+    apiKey: str
+
+
 class TranslateRequest(BaseModel):
     provider: Literal["gemini", "openai", "claude"] = "gemini"
     apiKeys: List[str]

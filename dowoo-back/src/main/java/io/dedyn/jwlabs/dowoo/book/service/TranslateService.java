@@ -68,9 +68,9 @@ public class TranslateService {
     // Gemini 호출이 계속 돌았다. 주기적으로 SSE 주석을 보내 몇 초 안에 끊김을 감지하고 즉시 중단한다.
     private static final long HEARTBEAT_SECONDS = 2;
     // 키 하나만 쓰는 프로바이더에서 모델을 고르지 않았을 때 쓰는 모델.
-    // OpenAI는 가장 싸고 빠른 Luna, Claude는 사용자가 고른 Sonnet 5.5.
+    // OpenAI는 가장 싸고 빠른 Luna, Claude는 사용자가 고른 Sonnet의 최신 버전.
     private static final Map<String, String> DEFAULT_SINGLE_KEY_MODELS =
-            Map.of("openai", "gpt-6-luna", "claude", "claude-sonnet-5-5");
+            Map.of("openai", "gpt-6-luna", "claude", "claude-sonnet-5-6");
 
     private final ChapterRepository chapterRepository;
     private final NovelRepository novelRepository;

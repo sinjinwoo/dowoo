@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { MaskedApiKey, Provider } from '../../api/settings'
+import { useEffect, useState } from 'react'
+import { listClaudeModels, type MaskedApiKey, type Provider } from '../../api/settings'
 import BadgeSelect, { type BadgeSelectOption } from '../ui/BadgeSelect'
 import Button from '../ui/Button'
 import ModelOrderList from './ModelOrderList'
@@ -53,9 +53,10 @@ const providerOptions: BadgeSelectOption<Provider>[] = [
 
 // OpenAI는 무료 티어가 없다. ''(기본)이면 서버가 gpt-6-luna를 쓴다(TranslateService.DEFAULT_OPENAI_MODEL).
 // openai_client.py가 reasoning.effort=none을 고정으로 보내서, none을 거부(400)하는 gpt-6.2 계열은 넣지 않는다.
-// Claude는 ''(기본)이면 서버가 claude-sonnet-5-5를 쓴다(TranslateService.DEFAULT_SINGLE_KEY_MODELS).
-// Haiku 5.5는 2026-12-10 실측에서 번역 대신 원문을 간체로 바꿔 돌려줘서, Opus는 생각을 끌 수 없어 비싸고 느려서 뺐다.
-const claudeModelOptions: BadgeSelectOption[] = [{ value: '', label: '기본 (Claude Sonnet 5.5)' }]
+// Claude는 ''(기본)이면 서버가 claude-sonnet-5-6을 쓴다(TranslateService.DEFAULT_SINGLE_KEY_MODELS).
+// 나머지 Claude 모델은 저장된 키로 Anthropic에서 받아온 목록을 뒤에 붙인다.
+// 참고: Haiku 5.5는 2026-12-10 실측에서 번역 대신 원문을 간체로 바꿔 돌려줬다.
+const claudeModelOptions: BadgeSelectOption[] = [{ value: '', label: '기본 (Claude Sonnet 5.6)' }]
 
 const openaiModelOptions: BadgeSelectOption[] = [
   { value: '', label: '기본 (GPT-6 Luna, 가장 저렴)' },
@@ -87,8 +88,35 @@ export default function ApiSettingsPanel({
   const [savingModel, setSavingModel] = useState(false)
   const [modelError, setModelError] = useState('')
 
+  const [claudeModels, setClaudeModels] = useState<BadgeSelectOption[]>([])
+  const [claudeModelsError, setClaudeModelsError] = useState('')
+
+  const hasClaudeKey = provider === 'claude' && !!singleKey
+  useEffect(() => {
+    if (!hasClaudeKey) return
+    let cancelled = false
+    listClaudeModels()
+      .then((models) => {
+        if (cancelled) return
+        setClaudeModels(models.map(({ id, name }) => ({ value: id, label: name })))
+        setClaudeModelsError('')
+      })
+      .catch((error) => {
+        if (cancelled) return
+        setClaudeModels([])
+        setClaudeModelsError(error instanceof Error ? error.message : 'Claude 모델 목록을 불러오지 못했습니다.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [hasClaudeKey, singleKey])
+
   const baseOptions =
-    provider === 'openai' ? openaiModelOptions : provider === 'claude' ? claudeModelOptions : modelOptions
+    provider === 'openai'
+      ? openaiModelOptions
+      : provider === 'claude'
+        ? [...claudeModelOptions, ...(hasClaudeKey ? claudeModels : [])]
+        : modelOptions
   const addedModels = customModels.filter((id) => !baseOptions.some((option) => option.value === id))
   const selectableModels = [...baseOptions, ...addedModels.map((id) => ({ value: id, label: id }))]
   if (model && !selectableModels.some((option) => option.value === model)) {
@@ -274,6 +302,9 @@ export default function ApiSettingsPanel({
         disabled={savingModel}
         onChange={(next) => void saveModelChange(() => onModelChange(next))}
       />
+      {hasClaudeKey && claudeModelsError && (
+        <p role="alert" className="text-xs text-red-600 dark:text-red-400">{claudeModelsError}</p>
+      )}
 
       <div>
         <label htmlFor="custom-model-id" className="mb-1 block text-sm text-gray-700 dark:text-gray-300">

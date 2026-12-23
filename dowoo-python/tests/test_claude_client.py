@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 import anthropic
 import httpx2
+import pytest
 
+from app.translate import claude_client
 from app.translate.gemini_client import translate_stream
 
 REAL_ASYNC_ANTHROPIC = anthropic.AsyncAnthropic
@@ -65,6 +67,15 @@ async def test_sonnet_streams_lines_with_thinking_off_and_refusal_fallback():
     assert events[-1] == {"event": "done", "data": {"translatedText": "첫 번째 줄입니다\n두 번째 줄입니다"}}
 
 
+async def test_sonnet_5_6_uses_low_effort_because_thinking_cannot_be_disabled():
+    requests, _ = await _translate("claude-sonnet-5-6", _sse("번역"))
+
+    body = json.loads(requests[0].content)
+    assert "thinking" not in body
+    assert body["output_config"] == {"effort": "low"}
+    assert body["fallbacks"] == "default"
+
+
 async def test_haiku_disables_thinking_without_fallback():
     requests, _ = await _translate("claude-haiku-5-5", _sse("번역"))
 
@@ -79,3 +90,26 @@ async def test_refusal_is_reported_as_error():
 
     assert events[-1]["event"] == "error"
     assert "general_harms" in events[-1]["data"]["message"]
+
+
+async def _list_models(status, body):
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(status, json=body))
+    with patch(
+        "app.translate.claude_client.anthropic.AsyncAnthropic",
+        side_effect=lambda **kw: REAL_ASYNC_ANTHROPIC(http_client=httpx2.AsyncClient(transport=transport), **kw),
+    ):
+        return await claude_client.list_models("sk-ant-test")
+
+
+async def test_list_models_returns_id_and_name():
+    model = {"type": "model", "id": "claude-sonnet-5-6", "display_name": "Claude Sonnet 5.6",
+             "created_at": "2026-12-01T00:00:00Z"}
+    body = {"data": [model], "has_more": False, "first_id": model["id"], "last_id": model["id"]}
+    assert await _list_models(200, body) == [{"id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6"}]
+
+
+async def test_list_models_reports_invalid_key():
+    body = {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}
+    with pytest.raises(claude_client.ClaudeError) as caught:
+        await _list_models(401, body)
+    assert caught.value.status_code == 401
